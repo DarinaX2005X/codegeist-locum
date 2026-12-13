@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Locum kit</title>
+<link rel="icon" href="../brand/locum-icon.svg">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+<link rel="stylesheet" href="../screens.css">
+<link rel="stylesheet" href="kit.css">
+</head>
+<body class="lc-root">
+<header class="kit-top">
+  <span class="kit-logo" data-logo aria-label="Locum"></span>
+  <nav aria-label="Kit sections">
+    <a href="#brand">Brand</a><a href="#tokens">Tokens</a><a href="#controls">Controls</a><a href="#object">The slip</a>
+    <a href="#screen-home">Board</a><a href="#screen-markout">Mark out</a><a href="#screen-switch">Switchboard</a><a href="#screen-threads">Replies</a>
+    <a href="#screen-panel">Issue panel</a><a href="#screen-handoff">Before you go</a><a href="#screen-brief">Return</a><a href="#screen-empty">Empty site</a>
+  </nav>
+  <button type="button" class="lc-btn lc-btn--compact" id="theme" aria-pressed="false">Dark theme</button>
+</header>
+
+<main class="kit-main">
+
+  <section class="kit-sec" id="brand" aria-labelledby="brand-h">
+    <h2 class="lc-title" id="brand-h" hidden>Brand</h2>
+    <div class="kit-brand">
+      <div>
+        <div class="kit-brand__logo" data-logo></div>
+        <p class="lc-title kit-brand__slogan">Nobody waits on an empty desk</p>
+        <p class="lc-body kit-brand__desc">When someone on your team is out, Locum catches everything addressed to them in Jira, Jira Service Management and Confluence: new assignments, mentions and approval requests. Within seconds each one goes to the colleague who knows that topic, and a short reply in the thread tells everyone who has it now. Before they leave, one window hands off their open issues. When they come back, a «While you were out» pad shows what happened and gives back what is theirs.</p>
+      </div>
+      <div class="kit-marks">
+        <div class="kit-mark"><div class="kit-mark__sizes"><span data-mark style="height:72px"></span><span data-mark style="height:32px"></span><span data-mark style="height:16px"></span></div><span class="lc-small lc-quiet">Mark, 72, 32 and 16 px</span></div>
+        <div class="kit-mark kit-mark--accent"><div class="kit-mark__sizes"><span data-mark data-mono style="height:72px"></span><span data-mark data-mono style="height:32px"></span><span data-mark data-mono style="height:16px"></span></div><span class="lc-small">One colour on the accent</span></div>
+        <div class="kit-mark kit-mark--dark"><div class="kit-mark__sizes"><img src="../brand/locum-icon.svg" alt="Locum app icon" width="72" height="72"><img src="../brand/locum-icon.svg" alt="" width="32" height="32"><img src="../brand/locum-icon.svg" alt="" width="16" height="16"></div><span class="lc-small">App icon and favicon</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="kit-sec" id="tokens" aria-labelledby="tokens-h">
+    <header><h2 class="lc-title" id="tokens-h">Tokens</h2><p>Every value lives in tokens.css. Names say what a colour does, so the dark set is designed, not inverted.</p></header>
+    <div class="kit-colors">
+      <div class="kit-color"><span class="kit-color__sw" style="background:var(--color-field)"></span><span class="lc-strong lc-small">field</span><span class="lc-small lc-quiet">Page background, #F8F5F1</span></div>
+      <div class="kit-color"><span class="kit-color__sw" style="background:var(--color-surface)"></span><span class="lc-strong lc-small">surface</span><span class="lc-small lc-quiet">Rows, dialog, panels, #FEFCFB</span></div>
+      <div class="kit-color"><span class="kit-color__sw" style="background:var(--color-inset)"></span><span class="lc-strong lc-small">inset</span><span class="lc-small lc-quiet">Grouped plates, left-out rows, #F2EDE8</span></div>
+      <div class="kit-color"><span class="kit-color__sw" style="background:var(--color-line)"></span><span class="lc-strong lc-small">line</span><span class="lc-small lc-quiet">Board rules, field borders, #DED8D3</span></div>
+      <div class="kit-color"><span class="kit-color__sw" style="background:var(--color-text)"></span><span class="lc-strong lc-small">text</span><span class="lc-small lc-quiet">Ink, 15.7 on surface, #291F1B</span></div>
+      <div class="kit-color"><span class="kit-color__sw" style="background:var(--color-text-quiet)"></span><span class="lc-strong lc-small">text-quiet</span><span class="lc-small lc-quiet">Secondary text, 6.4 on surface, #665B55</span></div>
+      <div class="kit-color"><span class="kit-color__sw" style="background:var(--color-accent)"></span><span class="lc-strong lc-small">accent</span><span class="lc-small lc-quiet">The pad’s red print: what is being covered now, #BF451F</span></div>
+      <div class="kit-color"><span class="kit-color__sw" style="background:var(--color-slip)"></span><span class="lc-strong lc-small">slip</span><span class="lc-small lc-quiet">Message slip paper, #FCEAE2</span></div>
+      <div class="kit-color"><span class="kit-color__sw" style="background:var(--color-load)"></span><span class="lc-strong lc-small">load</span><span class="lc-small lc-quiet">Work a person already has, #ACA29C</span></div>
+      <div class="kit-color"><span class="kit-color__sw" style="background:var(--color-checked)"></span><span class="lc-strong lc-small">checked</span><span class="lc-small lc-quiet">Read back from Jira, 5.1 on surface, #317A45</span></div>
+      <div class="kit-color"><span class="kit-color__sw" style="background:var(--color-dropped)"></span><span class="lc-strong lc-small">dropped</span><span class="lc-small lc-quiet">Did not reach, over a full day, #9F2349</span></div>
+      <div class="kit-color"><span class="kit-color__sw" style="background:var(--color-focus)"></span><span class="lc-strong lc-small">focus</span><span class="lc-small lc-quiet">Keyboard focus ring, #2063B0</span></div>
+    </div>
+    <div class="kit-type">
+      <div class="kit-type__row"><span class="lc-small lc-quiet">Display, 44, print 760</span><span class="lc-display">Anna Lindqvist</span></div>
+      <div class="kit-type__row"><span class="lc-small lc-quiet">Figure, 30, print 760</span><span class="lc-figure">3 <span class="lc-unit">days to catch up</span></span></div>
+      <div class="kit-type__row"><span class="lc-small lc-quiet">Title, 24, print 760</span><span class="lc-title">Hand off Anna’s work</span></div>
+      <div class="kit-type__row"><span class="lc-small lc-quiet">Heading, 17, 600</span><span class="lc-heading">Issues she is assigned</span></div>
+      <div class="kit-type__row"><span class="lc-small lc-quiet">Body, 15, 400 and 600</span><span class="lc-body"><b>Refund webhook retries stop after the third attempt.</b> Zoë Müller and Chloé Martin co-edited 12 pages, 0123456789.</span></div>
+      <div class="kit-type__row"><span class="lc-small lc-quiet">Small, 13</span><span class="lc-small">5 Refunds issues closed in 90 days</span></div>
+      <div class="kit-type__row"><span class="lc-small lc-quiet">Label, 12, print 600</span><span class="lc-label">Why you</span></div>
+    </div>
+    <div class="kit-geo">
+      <div class="kit-space"><span class="lc-label lc-quiet">Spacing</span>
+        <span><i style="width:4px"></i><span class="lc-small">4 inside a chip</span></span><span><i style="width:8px"></i><span class="lc-small">8 related controls</span></span><span><i style="width:12px"></i><span class="lc-small">12 inside a group</span></span><span><i style="width:16px"></i><span class="lc-small">16 row padding</span></span><span><i style="width:24px"></i><span class="lc-small">24 between groups</span></span><span><i style="width:32px"></i><span class="lc-small">32 screen padding</span></span><span><i style="width:48px"></i><span class="lc-small">48 before the main thing</span></span><span><i style="width:72px"></i><span class="lc-small">72 between regions</span></span></div>
+      <div class="kit-space"><span class="lc-label lc-quiet">Corners</span><div class="kit-shapes"><span class="kit-shape lc-small" style="border-radius:var(--r-s);box-shadow:var(--shadow-contact)">4</span><span class="kit-shape lc-small" style="border-radius:var(--r-m);box-shadow:var(--shadow-contact)">8</span><span class="kit-shape lc-small" style="border-radius:var(--r-l);box-shadow:var(--shadow-contact)">14</span></div></div>
+      <div class="kit-space"><span class="lc-label lc-quiet">Height</span><div class="kit-shapes"><span class="kit-shape lc-small" style="border-radius:var(--r-m);box-shadow:var(--shadow-contact)">Resting</span><span class="kit-shape lc-small" style="border-radius:var(--r-m);box-shadow:var(--shadow-raised)">Raised</span><span class="kit-shape lc-small" style="border-radius:var(--r-m);box-shadow:var(--shadow-float)">Floating</span></div></div>
+    </div>
+  </section>
+
+  <section class="kit-sec" id="controls" aria-labelledby="controls-h">
+    <header><h2 class="lc-title" id="controls-h">Controls</h2><p>One corner, one row height and one icon stroke for all of them.</p></header>
+    <div class="kit-block"><h3 class="lc-heading">Buttons</h3><div id="k-buttons"></div></div>
+    <div class="kit-block"><h3 class="lc-heading">Links</h3><div id="k-links"></div></div>
+    <div class="kit-block"><h3 class="lc-heading">Tick boxes</h3><p class="lc-small lc-quiet" style="margin:0">The first row picks what goes into a handoff. The printed boxes below live on slips, where the state is ticked.</p><div id="k-ticks"></div></div>
+    <div class="kit-block"><h3 class="lc-heading">Ask Locum</h3><div class="kit-ask" id="k-ask"></div></div>
+    <div class="kit-block"><h3 class="lc-heading">People and the in/out magnet</h3><div id="k-people"></div></div>
+    <div class="kit-block"><h3 class="lc-heading">Facts</h3><p class="lc-small lc-quiet" style="margin:0">Each fact opens the issues or pages it was counted from.</p><div id="k-facts"></div></div>
+    <div class="kit-block"><h3 class="lc-heading">The week</h3><p class="lc-small lc-quiet" style="margin:0">A cell is one normal working day. Grey is work the person already has, red print is what this handoff adds, and a fill that rises above the cell is more than a full day.</p><div id="k-weeks"></div></div>
+    <div class="kit-block"><h3 class="lc-heading">Stand-in picker</h3><div id="k-picker"></div></div>
+  </section>
+
+  <section class="kit-sec" id="object" aria-labelledby="object-h">
+    <header><h2 class="lc-title" id="object-h">The slip</h2><p>Everything that reaches someone who is out becomes a slip: caught and passed on, held for them, handed off before they leave, given back when they return. The rows below are the Hand off window’s states; the slips after them are the same object before, during and after an absence.</p></header>
+    <div id="k-rows"></div>
+    <div id="k-slips"></div>
+  </section>
+
+  <section class="kit-sec" id="screen-home" aria-labelledby="sho-h">
+    <header><h2 class="lc-title" id="sho-h">In/out board (home)</h2><p>Four working weeks. Absences sit on each person’s row; days when a topic or an approval of someone who is out has no cover are flagged on that person’s absence and listed above the board.</p></header>
+    <div class="kit-frame" id="s-home"></div>
+  </section>
+
+  <section class="kit-sec" id="screen-markout" aria-labelledby="smo-h">
+    <header><h2 class="lc-title" id="smo-h">Mark out</h2><p>Opens when a magnet is slid to Out. Dates, the cover map per topic with reasons, the policy, the approvals deputy, and the step before she goes.</p></header>
+    <div class="kit-frame kit-frame--modal" id="s-markout"></div>
+  </section>
+
+  <section class="kit-sec" id="screen-switch" aria-labelledby="ssw-h">
+    <header><h2 class="lc-title" id="ssw-h">Switchboard</h2><p>Live. The kit button below stands in for a real event, a mention of Anna in PAY-142: the slip drops in, the counts beside it update, and the issue panel’s reply changes. Undo works on every slip.</p></header>
+    <div><button type="button" class="lc-btn" id="sw-simulate">Kit only: send an @mention of Anna</button></div>
+    <div class="kit-frame" id="s-switch"></div>
+    <div class="kit-frame" id="s-switch-empty"></div>
+  </section>
+
+  <section class="kit-sec" id="screen-threads" aria-labelledby="sth-h">
+    <header><h2 class="lc-title" id="sth-h">Replies in the thread</h2><p>Plain text, posted once per thread per absence by the app user Locum, so the author line is the signature. First line: who is out and when they are back. Second line: who covers that topic and what happened to the item.</p></header>
+    <div class="kit-frame kit-frame--pad" id="s-threads"></div>
+  </section>
+
+  <section class="kit-sec" id="screen-panel" aria-labelledby="pn-h">
+    <header><h2 class="lc-title" id="pn-h">Issue panel</h2><p>What the cover sees inside the Jira issue: a caught item, then an issue handed off before Anna left.</p></header>
+    <div class="kit-frame" id="s-panel"></div>
+    <div class="kit-frame" id="s-panel-handed"></div>
+  </section>
+
+  <section class="kit-sec" id="screen-handoff" aria-labelledby="sh-h">
+    <header><h2 class="lc-title" id="sh-h">Before you go: hand off</h2><p>A step of Mark out. Live: change a stand-in, untick a row, press the button. One issue fails on the first try to show the retry.</p></header>
+    <div class="kit-frame kit-frame--modal" id="s-handoff"></div>
+    <div class="kit-frame" id="result"><div id="s-result"></div></div>
+  </section>
+
+  <section class="kit-sec" id="screen-brief" aria-labelledby="sb-h">
+    <header><h2 class="lc-title" id="sb-h">While you were out</h2></header>
+    <div class="kit-frame" id="s-brief"></div>
+  </section>
+
+  <section class="kit-sec" id="screen-empty" aria-labelledby="se-h">
+    <header><h2 class="lc-title" id="se-h">Empty site</h2></header>
+    <div class="kit-frame kit-frame--pad" id="s-empty"></div>
+    <div class="kit-frame kit-frame--pad" id="s-empty-pending"></div>
+  </section>
+
+</main>
+<script src="../icons.js"></script>
+<script src="data.js"></script>
+<script src="kit.js"></script>
+<script>
+  // Logo and mark inline, so the ink follows the theme and the slip keeps the accent.
+  fetch('../brand/locum-logo.svg').then(r => r.text()).then(svg => {
+    const themed = svg.replace(/#291F1B/g, 'currentColor').replace(/#BF451F/g, 'var(--color-accent)');
+    document.querySelectorAll('[data-logo]').forEach(el => { el.innerHTML = themed; });
+  });
+  fetch('../brand/locum-mark.svg').then(r => r.text()).then(svg => {
+    document.querySelectorAll('[data-mark]').forEach(el => {
+      el.innerHTML = el.hasAttribute('data-mono') ? svg.replace(/#BF451F/g, 'currentColor') : svg.replace(/#BF451F/g, 'var(--color-accent)');
+      const s = el.querySelector('svg'); s.style.height = el.style.height; s.style.width = 'auto'; s.removeAttribute('width'); s.removeAttribute('height');
+    });
+  });
+</script>
+</body>
+</html>
