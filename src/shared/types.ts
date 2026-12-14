@@ -220,6 +220,43 @@ export interface Absence {
   createdAt: string;
 }
 
+// ---------- Absences from the HR desk (JSM «Request for Leave») ----------
+//
+// An approved leave request on the site's HR service desk becomes a planned Absence with
+// source 'jsm-request' and sourceRef = the request, so nobody marks the same leave twice.
+// Demo sites carry the HR desk with request type «Request for Leave» (issue type «[System] Service
+// request with approvals»), but its form has no date fields, so the dates come from, in order:
+//   1. the fields chosen in LeaveSourceConfig (an admin picks them once on the board),
+//   2. the first pair found by name on the issue: Planned start/end, Target start/end, Start/End date,
+//      Leave start/end, First/Last day,
+//   3. dates written in the summary or description («23 Dec – 6 Jan», ISO dates),
+//   4. none: the request shows on the board as «needs dates» with a link, and nothing is routed for it.
+// Decision: the JSM approval's finalDecision; approved → planned/active absence; pending → shown as
+// tentative on the board, never routed; declined or cancelled → the linked absence is cancelled.
+// Kept current by avi:jira:updated:issue/created:issue on the desk (approval or date change) and by the
+// daily schedule; re-import is idempotent by sourceRef.
+
+export interface LeaveSourceConfig {
+  deskKey: string; // e.g. HR
+  requestTypeIds: string[]; // matched by name (leave, vacation, holiday, time off, PTO, absence) or chosen by an admin
+  startField: string | null; // custom field id, e.g. customfield_10022 (ids differ per site)
+  endField: string | null;
+  chosenBy: 'auto' | 'admin';
+}
+
+export interface LeaveRequest {
+  ref: ItemRef; // jira:issue:<id>
+  key: string; // HR-29
+  url: string;
+  requester: string; // accountId of the person going on leave (reporter, or «raise on behalf of» target)
+  requestTypeName: string;
+  from?: string;
+  to?: string;
+  dateSource: 'config' | 'field-by-name' | 'text' | 'missing';
+  decision: 'approved' | 'pending' | 'declined' | 'cancelled';
+  absenceId?: string; // the Absence it produced
+}
+
 // ---------- Live cover ----------
 
 export type CoverTrigger =
@@ -441,6 +478,9 @@ export interface ResolverMap {
   'absence.save': [Omit<Absence, 'id' | 'createdAt' | 'createdBy' | 'planIds' | 'status'> & { id?: string }, Absence];
   'absence.cancel': [{ absenceId: string }, Absence];
   'absence.importLeaveRequests': [{ deskKey?: string }, Absence[]];
+  'leave.config.get': [Record<string, never>, LeaveSourceConfig | null];
+  'leave.config.set': [LeaveSourceConfig, LeaveSourceConfig];
+  'leave.requests': [{ from: string; to: string }, LeaveRequest[]];
   'cover.compute': [{ absenceId: string }, CoverMap];
   'cover.get': [{ absenceId: string }, CoverMap];
   'cover.decide': [{ absenceId: string; version: number; changes: { topic: TopicRef; cover: string | null; from?: string; to?: string }[] }, { version: number }];

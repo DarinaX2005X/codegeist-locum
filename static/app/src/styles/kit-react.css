@@ -1,0 +1,29 @@
+/* What the React port adds to design/components.css and design/screens.css.
+   Values come from design/tokens.css only. */
+
+/* A menu near the bottom of a scroll area opens upward, from the trigger's top right. */
+.lc-menu[data-up] { top: auto; bottom: calc(100% + 6px); transform-origin: bottom right; }
+@keyframes lc-pop-up { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
+.lc-menu[data-up] { animation-name: lc-pop-up; }
+
+/* A dialog floating over the screen: the scrim, the dialog popping from the centre top. */
+.lc-modal { position: fixed; inset: 0; z-index: 50; display: grid; justify-items: center; align-items: start; overflow: auto;
+  padding: var(--s-7) var(--s-5); background: var(--color-scrim); animation: lc-scrim var(--d-pop) var(--ease-slide); }
+.lc-modal__box { width: min(var(--w-dialog), 100%); display: grid; justify-items: center; animation: lc-pop var(--d-layout) var(--ease-slide); }
+@keyframes lc-scrim { from { opacity: 0; } }
+@media (max-width: 760px) {
+  .lc-modal { align-items: end; padding: var(--s-4) 0 0; }
+  .lc-modal__box { animation-name: lc-sheet; }
+  @keyframes lc-sheet { from { transform: translateY(24px); opacity: 0; } }
+}
+
+/* Reduced motion keeps the end states and drops travel and loops. The durations in tokens.css
+   already collapse; these are the animations that loop or wait on their own clocks. */
+@media (prefers-reduced-motion: reduce) {
+  .lc-row[data-state="passing"] .lc-row__status::before { animation: none; opacity: 1; }
+  .lc-stages li[data-st="now"] .lc-stages__dot::before { animation: none; }
+  .lc-week__day[data-pulse] .lc-week__fill--in { animation: none; }
+  .lc-hole__slip, .lc-mini { animation-delay: 0ms; }
+  .lc-inout--btn:hover .lc-inout__mag { transform: none; }
+  .lc-row[data-state="dropped"] .lc-picker__trigger { transition: none; }
+}

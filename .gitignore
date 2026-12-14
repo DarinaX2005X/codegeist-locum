@@ -11,3 +11,4 @@ node_modules/
 # build output
 static/*/dist/
 .locum-check.json
+manifest.dev.yml.bak

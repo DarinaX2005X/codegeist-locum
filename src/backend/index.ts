@@ -2,6 +2,7 @@
 // (src/backend/features.ts imports each feature's index.ts) and this file only dispatches.
 // Owner: lead-tech. A builder never edits this file or the manifest; a new entry point is asked from lead-tech.
 import Resolver from '@forge/resolver';
+import { timingSafeEqual } from 'crypto';
 import type { ActionKey, ResolverName } from '../shared/types';
 import { ROUTES } from '../shared/types';
 import './features';
@@ -11,6 +12,7 @@ import {
 
 const RESOLVER_NAMES: ResolverName[] = [
   'site.health', 'people.list', 'directory.setRole', 'board.get', 'absence.save', 'absence.cancel', 'absence.importLeaveRequests',
+  'leave.config.get', 'leave.config.set', 'leave.requests',
   'cover.compute', 'cover.get', 'cover.decide', 'cover.events', 'cover.undo',
   'plan.compute', 'plan.get', 'plan.decide', 'transfer.apply', 'transfer.status', 'transfer.retry',
   'return.compute', 'return.apply', 'backtest.run', 'backtest.get', 'audit.list', 'audit.csv',
@@ -100,12 +102,44 @@ export const actionProposeHandOff = action('propose-hand-off');
 export const actionApplyHandOff = action('apply-hand-off');
 export const actionReturnBrief = action('return-brief');
 
-/** Judge-path check web trigger (development only: 404 unless LOCUM_CHECK_TOKEN is set). */
+/**
+ * Judge-path check web trigger. Refused (404, no detail) unless all hold:
+ *  - the app runs in the DEVELOPMENT environment (production is deployed without this module anyway);
+ *  - header `x-locum-check` equals LOCUM_CHECK_TOKEN (constant-time compare; never in the query string);
+ *  - the `as` account to impersonate is in LOCUM_CHECK_AS (comma-separated allowlist, development variable).
+ */
+function sameSecret(given: string | undefined, expected: string | undefined): boolean {
+  if (!given || !expected) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Environment of this deployment: DEVELOPMENT, STAGING or PRODUCTION ('' when unknown). */
+function environmentType(context: any): string {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const api = require('@forge/api');
+    const t = api.getAppContext?.()?.environmentType;
+    if (t) return String(t);
+  } catch {
+    /* fall through */
+  }
+  return String(context?.environmentType || context?.installation?.environmentType || '');
+}
+
 export async function onCheck(request: any, context: any) {
   const json = (statusCode: number, body: unknown) => ({ statusCode, headers: { 'Content-Type': ['application/json'] }, body: JSON.stringify(body) });
-  const token = request?.queryParameters?.token?.[0];
-  if (!process.env.LOCUM_CHECK_TOKEN || token !== process.env.LOCUM_CHECK_TOKEN) return json(404, { error: 'not found' });
+  const notFound = () => json(404, { error: 'not found' });
+  if (environmentType(context).toUpperCase() !== 'DEVELOPMENT') return notFound();
+  const headers = request?.headers || {};
+  const token = (headers['x-locum-check'] || headers['X-Locum-Check'])?.[0];
+  if (!sameSecret(token, process.env.LOCUM_CHECK_TOKEN)) return notFound();
+  const as = request?.queryParameters?.as?.[0];
+  const allowed = String(process.env.LOCUM_CHECK_AS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (as && !allowed.includes(as)) return json(403, { error: 'account not allowed for the check' });
   const step = request?.queryParameters?.step?.[0] || 'ping';
+  if (!/^[a-z-]{2,20}$/.test(step)) return notFound();
   const fn = getJob(`check:${step}`);
   if (!fn) return json(200, { step, status: 'pending', message: 'step not built yet' });
   const out: { value?: unknown } = {};

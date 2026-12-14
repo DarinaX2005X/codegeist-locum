@@ -4,7 +4,10 @@
 //   npm run check:judge -- --expect-fail   for a LOCUM_FAULT run: exit 0 only if some step fails
 // Needs .locum-check.json in the repository root (gitignored): { "url": "<locum-check web trigger URL>",
 // "token": "<LOCUM_CHECK_TOKEN>", "as": "<accountId of the person the check acts as>" }.
-// Set it up once: forge variables set -e development LOCUM_CHECK_TOKEN <token>; forge deploy -e development;
+// The token travels in the `x-locum-check` header; `as` must be listed in LOCUM_CHECK_AS. The trigger answers
+// only in the development environment and is stripped from the production manifest.
+// Set it up once (PowerShell): forge variables set -e development --encrypt LOCUM_CHECK_TOKEN <token>;
+// forge variables set -e development LOCUM_CHECK_AS <accountId[,accountId]>; forge deploy -e development;
 // forge webtrigger create -f locum-check -s <site> -p Jira -e development (PowerShell).
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -24,12 +27,12 @@ const STEPS = ['ping', 'health', 'sample', 'mark-out', 'mention', 'hand-off', 'r
 
 async function run(step, extra = {}) {
   const u = new URL(cfg.url);
-  u.searchParams.set('token', cfg.token);
   u.searchParams.set('step', step);
   u.searchParams.set('as', cfg.as);
   for (const [k, v] of Object.entries(extra)) u.searchParams.set(k, String(v));
   const started = Date.now();
-  const res = await fetch(u, { signal: AbortSignal.timeout(70000) });
+  const res = await fetch(u, { headers: { 'x-locum-check': cfg.token }, signal: AbortSignal.timeout(70000) });
+  if (!res.ok) return { status: 'failed', message: `HTTP ${res.status} ${(await res.text()).slice(0, 200)}`, ms: Date.now() - started };
   const body = await res.json().catch(() => ({ status: 'failed', message: `HTTP ${res.status}` }));
   return { ...body, ms: Date.now() - started };
 }
@@ -43,7 +46,7 @@ for (const step of STEPS) {
     await new Promise((x) => setTimeout(x, 10000));
     r = await run(step);
   }
-  const state = r.status === 'ok' && r.pending ? 'pending' : r.status;
+  const state = String(r.status === "ok" && r.pending ? "pending" : r.status);
   if (state === 'failed') failed++;
   if (state === 'pending') pending++;
   const { status, step: _s, ms, ...rest } = r;
