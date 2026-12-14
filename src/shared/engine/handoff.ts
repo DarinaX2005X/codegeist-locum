@@ -38,8 +38,8 @@ export function proposeHandoff(bundle: SignalBundle, opts: EngineOptions = {}): 
   const rows: PlanRow[] = [];
   for (const item of [...ctx.openOf(ctx.subject.accountId)].sort(compareWork)) {
     const { topic, candidates, exclusivity, strongest } = scoreItem(ctx, env, item);
-    const keep = exclusivity.score >= KEEP.exclusivity && exclusivity.total >= KEEP.minItems && strongest < KEEP.candidateItems;
     const best = candidates.find((c) => !c.excluded);
+    const keep = !!best && exclusivity.score >= KEEP.exclusivity && exclusivity.total >= KEEP.minItems && strongest < KEEP.candidateItems;
 
     let proposal: PlanRow['proposal'];
     if (keep) {
@@ -71,16 +71,19 @@ interface Env {
   topics: ReturnType<typeof buildTopics>;
   tags: Set<string>;
   cowork: ReturnType<typeof coworkTable>;
+  flat: Set<string>;
   pool: ReturnType<typeof candidatesOf>;
   loads: Record<string, WeekLoad>;
   added: Map<string, { ref: ItemRef; due?: string }[]>;
 }
 
 function environment(ctx: EngineContext): Env {
+  const cowork = coworkTable(ctx);
   return {
     topics: buildTopics(ctx),
     tags: tagLabelsOf(ctx),
-    cowork: coworkTable(ctx),
+    cowork,
+    flat: flatCoworkLines(cowork),
     pool: candidatesOf(ctx),
     loads: baselineLoads(ctx),
     added: new Map(),
@@ -89,11 +92,10 @@ function environment(ctx: EngineContext): Env {
 
 /** Every candidate for one item, scored, with exclusions kept and the reason each would carry. */
 function scoreItem(ctx: EngineContext, env: Env, item: WorkItem) {
-  const { topics, tags, cowork, pool, loads, added } = env;
+  const { topics, tags, cowork, flat, pool, loads, added } = env;
   const topic = resolveTopic(item, topics);
   const topicName = topics.find((t) => t.ref === topic)?.name ?? item.projectKey ?? 'this work';
   const simTopic = topic === 'other' && item.projectKey ? (`project:${item.projectKey}` as const) : topic;
-  const flat = flatCoworkLines(cowork);
   const end = ctx.bundle.period.to;
   const windowEnd = item.due ? minDate(maxOf(item.due, ctx.today), end) : end;
   const days = workingDays(ctx.today, windowEnd, ctx.holidays);
@@ -175,7 +177,16 @@ export function exclusivityOf(ctx: EngineContext, item: WorkItem): Exclusivity {
 function keepEvidence(ctx: EngineContext, ex: Exclusivity): Evidence[] {
   const first = ctx.first(ctx.subject.accountId);
   const ev: Evidence[] = [
-    { kind: 'exclusivity', value: ex.ownerOnly, phrase: `only ${first} worked on ${ex.ownerOnly} of the ${ex.total} linked issues and pages`, items: ex.items, source: 'jira' },
+    {
+      kind: 'exclusivity',
+      value: ex.ownerOnly,
+      phrase:
+        ex.ownerOnly === ex.total
+          ? `only ${first} worked on it and the ${plural(ex.total - 1, 'item', 'items')} linked to it`
+          : `only ${first} worked on ${ex.ownerOnly} of the ${ex.total} items it is linked with`,
+      items: ex.items,
+      source: 'jira',
+    },
   ];
   if (ex.rampUpDays !== undefined) ev.push({ kind: 'ramp-up', value: ex.rampUpDays, phrase: `about ${plural(ex.rampUpDays, 'day', 'days')} for anyone else to catch up`, items: [], source: 'locum' });
   return ev;

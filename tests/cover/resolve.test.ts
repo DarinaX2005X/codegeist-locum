@@ -3,6 +3,7 @@ import { resolveCover, topicsOf } from '../../src/backend/cover/resolve';
 import { mergeAbsences } from '../../src/backend/cover/absences';
 import { backOnDate, dayLabel } from '../../src/backend/cover/text';
 import { idsInChangelogValue, mentionsInStorage, readJira } from '../../src/backend/cover/classify';
+import { datesInText, leaveAbsence } from '../../src/backend/cover/leave';
 import { absence, ADA, coverMap, MITCH } from './fake';
 
 describe('topic → cover', () => {
@@ -43,6 +44,23 @@ describe('absences and dates', () => {
     expect(mergeAbsences([locum], [leave], '2026-12-14').map((a) => a.id)).toEqual(['abs_9']);
     expect(mergeAbsences([], [leave], '2026-12-14').map((a) => a.id)).toEqual(['leave_1']);
     expect(mergeAbsences([absence({ status: 'cancelled' })], [], '2026-12-14')).toEqual([]);
+  });
+});
+
+describe('HR leave requests', () => {
+  const src = { projectKey: 'HR', requestTypeName: 'Request for Leave' };
+  const issue = (fields: Record<string, unknown>) => ({ id: '12376', key: 'HR-29', fields: { reporter: { accountId: 'alana' }, status: { name: 'Resolved', statusCategory: { key: 'done' } }, summary: 'Request for Leave', created: '2026-12-01T10:00:00.000+0000', ...fields } });
+
+  it('reads dates from the text of an approved request', () => {
+    expect(datesInText('Out from 21 Dec 2026 to Jan 5, 2027')).toEqual(['2026-12-21', '2027-01-05']);
+    const a = leaveAbsence(issue({ description: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Vacation 2026-12-21 until 2027-01-05' }] }] } }), src)!;
+    expect(a).toMatchObject({ id: 'leave_12376', accountId: 'alana', from: '2026-12-21', to: '2027-01-05', source: 'jsm-request', sourceRef: 'jira:issue:12376' });
+  });
+
+  it('skips declined or open requests and requests without dates', () => {
+    expect(leaveAbsence(issue({ summary: 'Leave 2026-12-21 to 2026-12-24', resolution: { name: 'Declined' } }), src)).toBeNull();
+    expect(leaveAbsence(issue({ summary: 'Leave 2026-12-21 to 2026-12-24', status: { name: 'Waiting for support', statusCategory: { key: 'indeterminate' } } }), src)).toBeNull();
+    expect(leaveAbsence(issue({}), src)).toBeNull();
   });
 });
 

@@ -129,22 +129,15 @@ export function similarEvidence(ctx: EngineContext, id: string, topic: TopicRef,
     const phrase = last === 0 ? `no recent work on this site` : `no ${what} among ${who}'s last ${last}`;
     return { kind: 'similar-work', value: 0, phrase, items: [], source };
   }
-  // Closing an issue says more than touching it: when they closed some, the line counts those.
-  const closed = s.items.filter((r) => r.roles.includes('resolver'));
-  const useClosed = kind !== 'approvals' && kind !== 'space' && closed.length > 0;
-  const count = useClosed ? closed.length : n;
+  // Closing an issue says more than touching it: «closed 9 …» when all were closed, «worked on 6 …, closed 2» otherwise.
+  const closed = s.items.filter((r) => r.roles.includes('resolver')).length;
   let verb: string;
   if (kind === 'approvals') verb = 'approved';
   else if (kind === 'space') verb = 'edited';
-  else verb = useClosed ? 'closed' : 'worked on';
-  const noun = topic === 'other' ? `${count === 1 ? 'item' : 'items'} in ${topicName}` : topicNoun(topic, count);
-  return {
-    kind: 'similar-work',
-    value: count,
-    phrase: `${verb} ${count} ${noun} of ${who}'s last ${last}`,
-    items: useClosed ? closed.map((r) => r.ref) : items,
-    source,
-  };
+  else verb = closed === n ? 'closed' : 'worked on';
+  const noun = topic === 'other' ? `${n === 1 ? 'item' : 'items'} in ${topicName}` : topicNoun(topic, n);
+  const tail = verb === 'worked on' && closed > 0 ? `, closed ${closed}` : '';
+  return { kind: 'similar-work', value: n, phrase: `${verb} ${n} ${noun} of ${who}'s last ${last}${tail}`, items, source };
 }
 
 /** Co-work lines (teams / pages / issues) that have the same value for everyone say nothing about who to pick. */

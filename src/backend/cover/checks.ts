@@ -5,9 +5,9 @@
 // Test absences are marked `cover:test:<id>` and removed by cover-clean with their cover maps, events and items.
 import type { Absence, CoverEvent, CoverMap } from '../../shared/types';
 import { confluenceApi, defineJob, enc, jiraApi, keys, kvs, listByPrefix, newId } from '../platform';
-import { DEFAULT_POLICY } from './absences';
+import { DEFAULT_POLICY } from './policy';
 import { undoEvent } from './handle';
-import { discoverLeave, readLeaveRequests } from './leave';
+import { discoverLeave } from './leave';
 import { appAccounts, approversFieldId, livePorts, todayUtc } from './live';
 
 type Body = { query: Record<string, string[]>; out: { value?: Record<string, unknown> } };
@@ -49,7 +49,6 @@ export function registerCoverChecks() {
     appAccounts: await appAccounts(),
     approversField: await approversFieldId(),
     leave: await discoverLeave(),
-    leaveAbsences: await readLeaveRequests(),
   }));
 
   step('cover-seed', async (b) => {

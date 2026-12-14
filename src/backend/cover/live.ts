@@ -3,28 +3,10 @@
 import type { CoverEvent, CoverMap, HandoffNote } from '../../shared/types';
 import { confluenceApi, enc, jiraApi, keys, kvs, once, release } from '../platform';
 import { activeAbsences } from './absences';
+import { cached } from './cache';
 import type { ConfluenceComment, ConfluencePage, IssueFacts, Ports } from './ports';
 
 const APP = 'app' as const;
-const mem = new Map<string, { at: number; value: unknown }>();
-
-/** Small per-instance cache (Forge reuses warm instances), with a durable KVS copy for slow lookups. */
-async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>, durable = false): Promise<T> {
-  const hit = mem.get(key);
-  if (hit && Date.now() - hit.at < ttlMs) return hit.value as T;
-  if (durable) {
-    const stored = await kvs.get<{ at: number; value: T }>(`cover:cache:${key}`).catch(() => undefined);
-    if (stored && Date.now() - stored.at < ttlMs) {
-      mem.set(key, stored);
-      return stored.value;
-    }
-  }
-  const value = await load();
-  const rec = { at: Date.now(), value };
-  mem.set(key, rec);
-  if (durable) await kvs.set(`cover:cache:${key}`, rec).catch(() => undefined);
-  return value;
-}
 
 export const siteBase = () =>
   cached('siteBase', 6 * 3600_000, async () => String((await jiraApi.get(APP, '/rest/api/3/serverInfo')).baseUrl || '').replace(/\/$/, ''), true);

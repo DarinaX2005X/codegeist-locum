@@ -214,7 +214,7 @@ export function seedBundle(opts: FixtureOptions = {}): SignalBundle {
   b.task(ryan, 'Leave request for Alana', { project: 'HR', type: '[System] Service request with approvals', approvers: [alana] });
 
   const chosen = opts.people ?? (Object.keys(ID) as (keyof typeof ID)[]);
-  const ids = new Set(chosen.map((k) => ID[k]));
+  const ids = new Set<string>(chosen.map((k) => ID[k]));
   const people: Person[] = chosen.map((k) => ({ accountId: ID[k], displayName: NAMES[k], active: true }));
 
   const coWork: CoWork[] = [];

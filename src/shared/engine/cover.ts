@@ -202,6 +202,10 @@ function candidateEvidence(
 
 /** Keep with the owner when only they know the topic and nobody else has real experience in it. */
 function holdEvidence(ctx: EngineContext, t: Topic, order: Scored[], helperOrder: () => Scored[]): { evidence: Evidence[]; helper?: string } | null {
+  // An approval cannot wait for the approver to come back: it always needs a deputy or shows as a gap.
+  if (topicKind(t.ref) === 'approvals') return null;
+  // With nobody who could take it at all, it is a gap to see, not a choice to hold.
+  if (order.length === 0) return null;
   const subject = ctx.subject.accountId;
   const ownerOnly = t.items.filter((ref) => [...ctx.touchedBy(ref)].every((who) => who === subject));
   const total = t.items.length;
@@ -210,7 +214,10 @@ function holdEvidence(ctx: EngineContext, t: Topic, order: Scored[], helperOrder
   if (order.some((s) => s.sim.count >= HOLD.candidateItems)) return null;
   const first = ctx.first(subject);
   const ev: Evidence[] = [
-    { kind: 'exclusivity', value: ownerOnly.length, phrase: `only ${first} worked on ${ownerOnly.length} of ${total} ${topicNoun(t.ref, total)}`, items: [...ownerOnly].sort(byString), source: 'jira' },
+    { kind: 'exclusivity', value: ownerOnly.length, phrase:
+        ownerOnly.length === total
+          ? `only ${first} worked on all ${total} ${topicNoun(t.ref, total)}`
+          : `only ${first} worked on ${ownerOnly.length} of ${total} ${topicNoun(t.ref, total)}`, items: [...ownerOnly].sort(byString), source: 'jira' },
   ];
   if (ctx.rampUpMedianDays !== undefined) {
     const d = Math.max(1, Math.round(ctx.rampUpMedianDays * (1 + score)));

@@ -2,15 +2,11 @@
 //  - absences marked in Locum (`absence:<id>` records written by the absence feature);
 //  - approved «Request for Leave» requests on the site's HR service desk (read here, cached for a few minutes).
 // A Locum absence that was imported from a leave request wins over the raw request (same person, same days).
-import type { Absence, CoverPolicy } from '../../shared/types';
+import type { Absence } from '../../shared/types';
 import { listByPrefix } from '../platform';
 import { readLeaveRequests } from './leave';
 
-export const DEFAULT_POLICY: CoverPolicy = {
-  mode: 'reply-and-pass',
-  pass: { assignment: 'assign', mention: 'watch', approval: 'add-approver' },
-  replyOncePerThread: true,
-};
+export { DEFAULT_POLICY } from './policy';
 
 /** Active on `today`: not cancelled or ended, and today within its days. */
 export function isActiveOn(a: Pick<Absence, 'status' | 'from' | 'to'>, today: string): boolean {
