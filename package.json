@@ -1,0 +1,28 @@
+{
+  "name": "locum",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Locum: a Forge app for Jira, JSM and Confluence that staffs an absent person's desk.",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck --prefix static/app",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build:ui": "npm run build --prefix static/app",
+    "validate:manifest": "node scripts/validate-manifest.mjs",
+    "check": "npm run typecheck && npm test && npm run validate:manifest",
+    "check:judge": "node scripts/check-judge-path.mjs"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/events": "^3.0.12",
+    "@forge/kvs": "^2.1.4",
+    "@forge/resolver": "^2.0.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

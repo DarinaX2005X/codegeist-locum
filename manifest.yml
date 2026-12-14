@@ -1,0 +1,319 @@
+# Locum. Owner: lead-tech. Builders never edit this file; ask lead-tech for a new module or scope.
+modules:
+  jira:globalPage:
+    - key: locum-home
+      resource: app
+      resolver:
+        function: resolver
+      title: Locum
+      icon: resource:rovo;locum-icon.svg
+      layout: blank
+  jira:issueContext:
+    - key: locum-cover
+      resource: panel
+      resolver:
+        function: resolver
+      title: Locum
+      label: Cover
+      icon: resource:rovo;locum-icon.svg
+  trigger:
+    - key: locum-jira-events
+      function: jira-events
+      events:
+        - avi:jira:assigned:issue
+        - avi:jira:mentioned:issue
+        - avi:jira:mentioned:comment
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+    - key: locum-confluence-events
+      function: confluence-events
+      events:
+        - avi:confluence:created:comment
+        - avi:confluence:updated:comment
+        - avi:confluence:created:page
+        - avi:confluence:updated:page
+        - avi:confluence:created:task
+        - avi:confluence:updated:task
+  consumer:
+    - key: locum-transfer
+      queue: transfer
+      function: transfer-queue
+    - key: locum-jobs
+      queue: jobs
+      function: jobs-queue
+  scheduledTrigger:
+    - key: locum-daily
+      function: daily
+      interval: day
+    - key: locum-weekly
+      function: weekly
+      interval: week
+  webtrigger:
+    - key: locum-check
+      function: check
+      response:
+        type: dynamic
+  rovo:agent:
+    - key: locum-agent
+      name: Locum
+      description: The cover desk. Knows who is out, who covers each topic of their
+        work, and what arrived for them while they were away.
+      icon: resource:rovo;locum-icon.svg
+      prompt: resource:rovo;agent-prompt.txt
+      conversationStarters:
+        - Who is out this week and who covers them?
+        - Who covers Payments while Anna is away?
+        - What arrived for me while I was out?
+      followUpPrompt: Suggest the one next step that keeps nothing waiting on an absent person.
+      actions:
+        - who-covers
+        - team-availability
+        - mark-out
+        - route-item
+        - propose-hand-off
+        - apply-hand-off
+        - return-brief
+  action:
+    - key: who-covers
+      name: Who covers
+      function: act-who-covers
+      actionVerb: GET
+      description: |
+        Says who is out and who covers each topic of their work on a date (today by default), with the reason Locum computed. Use for «who covers Anna», «who handles Payments approvals today».
+      inputs:
+        person:
+          title: Person
+          type: string
+          required: false
+          description: Display name or account of the absent person. Empty means everyone
+            out on the date.
+        topic:
+          title: Topic
+          type: string
+          required: false
+          description: A component, label, project key or Confluence space key, e.g.
+            Payments or PAY.
+        date:
+          title: Date
+          type: string
+          required: false
+          description: YYYY-MM-DD. Defaults to today.
+    - key: team-availability
+      name: Team availability
+      function: act-team-availability
+      actionVerb: GET
+      description: |
+        Lists who is out over the coming weeks, each person's load by due dates, and days when a topic or an approval has no available cover yet.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Limit to one Jira project, e.g. PAY.
+        weeks:
+          title: Weeks
+          type: integer
+          required: false
+          description: How many weeks ahead, 1 to 6. Defaults to 4.
+    - key: mark-out
+      name: Mark someone out
+      function: act-mark-out
+      actionVerb: CREATE
+      description: |
+        Marks a person out for dates and computes the cover map for their topics. Without confirm it only returns the proposed cover map; with confirm "yes" it saves the absence and starts live cover.
+      inputs:
+        person:
+          title: Person
+          type: string
+          required: true
+          description: Display name or account of the person going out.
+        from:
+          title: From
+          type: string
+          required: true
+          description: First day out, YYYY-MM-DD.
+        to:
+          title: To
+          type: string
+          required: true
+          description: Last day out, YYYY-MM-DD.
+        confirm:
+          title: Confirm
+          type: string
+          required: false
+          description: Set to "yes" only after the user confirmed the proposed cover map.
+    - key: route-item
+      name: Route an item to the cover
+      function: act-route-item
+      actionVerb: UPDATE
+      description: |
+        Sends one Jira issue or approval addressed to an absent person to their cover for that topic, with a reply in the thread. Without confirm it only says what would happen.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: Jira issue key, e.g. PAY-142.
+        confirm:
+          title: Confirm
+          type: string
+          required: false
+          description: Set to "yes" only after the user confirmed.
+    - key: propose-hand-off
+      name: Propose a hand-off
+      function: act-propose-hand-off
+      actionVerb: GET
+      description: |
+        Before someone leaves: lists their open tasks, each with the colleague Locum proposes and the reason, and the tasks it suggests keeping with the owner. Returns a plan id and a link to open it in Locum.
+      inputs:
+        person:
+          title: Person
+          type: string
+          required: true
+          description: Display name or account of the person going out.
+    - key: apply-hand-off
+      name: Apply a hand-off
+      function: act-apply-hand-off
+      actionVerb: UPDATE
+      description: |
+        Transfers the selected tasks of a proposed hand-off plan and verifies each one. Without confirm it lists what would move; with confirm "yes" it starts the transfer.
+      inputs:
+        planId:
+          title: Plan id
+          type: string
+          required: true
+          description: The plan id returned by propose-hand-off.
+        confirm:
+          title: Confirm
+          type: string
+          required: false
+          description: Set to "yes" only after the user confirmed.
+    - key: return-brief
+      name: While you were out
+      function: act-return-brief
+      actionVerb: GET
+      description: |
+        For a person back from an absence: everything Locum caught for them, who handled it and its status now, and what is still theirs to take back.
+      inputs:
+        person:
+          title: Person
+          type: string
+          required: false
+          description: Display name or account. Defaults to the person asking.
+  rovo:mcp:
+    - key: locum-mcp
+      name: Locum
+      tools:
+        - who-covers
+        - team-availability
+        - mark-out
+        - route-item
+        - propose-hand-off
+        - apply-hand-off
+        - return-brief
+  function:
+    - key: resolver
+      handler: backend/index.resolverHandler
+    - key: jira-events
+      handler: backend/index.onJiraEvent
+    - key: confluence-events
+      handler: backend/index.onConfluenceEvent
+    - key: transfer-queue
+      handler: backend/index.onTransferQueue
+      timeoutSeconds: 300
+    - key: jobs-queue
+      handler: backend/index.onJobsQueue
+      timeoutSeconds: 900
+    - key: daily
+      handler: backend/index.onDaily
+      timeoutSeconds: 300
+    - key: weekly
+      handler: backend/index.onWeekly
+      timeoutSeconds: 600
+    - key: check
+      handler: backend/index.onCheck
+    - key: act-who-covers
+      handler: backend/index.actionWhoCovers
+    - key: act-team-availability
+      handler: backend/index.actionTeamAvailability
+    - key: act-mark-out
+      handler: backend/index.actionMarkOut
+    - key: act-route-item
+      handler: backend/index.actionRouteItem
+    - key: act-propose-hand-off
+      handler: backend/index.actionProposeHandOff
+    - key: act-apply-hand-off
+      handler: backend/index.actionApplyHandOff
+    - key: act-return-brief
+      handler: backend/index.actionReturnBrief
+resources:
+  - key: app
+    path: static/app/dist
+  - key: panel
+    path: static/panel/dist
+  - key: rovo
+    path: static/rovo
+permissions:
+  content:
+    styles:
+      - unsafe-inline
+  scopes:
+    storage:app: {}
+    read:jira-work:
+      allowImpersonation: true
+    write:jira-work:
+      allowImpersonation: true
+    read:jira-user:
+      allowImpersonation: true
+    manage:jira-project: {}
+    manage:jira-configuration: {}
+    read:servicedesk-request:
+      allowImpersonation: true
+    write:servicedesk-request:
+      allowImpersonation: true
+    read:confluence-content.summary:
+      allowImpersonation: true
+    read:confluence-content.all:
+      allowImpersonation: true
+    read:confluence-user: {}
+    search:confluence:
+      allowImpersonation: true
+    read:page:confluence:
+      allowImpersonation: true
+    write:page:confluence:
+      allowImpersonation: true
+    delete:page:confluence: {}
+    read:space:confluence:
+      allowImpersonation: true
+    write:confluence-space: {}
+    read:comment:confluence:
+      allowImpersonation: true
+    write:comment:confluence:
+      allowImpersonation: true
+    read:graph:user:atlassian:
+      allowImpersonation: true
+    read:graph:team:atlassian:
+      allowImpersonation: true
+    read:graph:issue:jira:
+      allowImpersonation: true
+    read:graph:issue-comment:jira:
+      allowImpersonation: true
+    read:graph:issue-status:jira:
+      allowImpersonation: true
+    read:graph:project:jira:
+      allowImpersonation: true
+    read:graph:page:confluence:
+      allowImpersonation: true
+    read:graph:space:confluence:
+      allowImpersonation: true
+    read:graph:calendar-event:external:
+      allowImpersonation: true
+app:
+  id: ari:cloud:ecosystem::app/0d07726f-d96b-4bfd-97b1-cd2aafbe8f7f
+  runtime:
+    name: nodejs22.x
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false

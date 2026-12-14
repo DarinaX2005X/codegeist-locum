@@ -7,3 +7,7 @@ node_modules/
 # vibemachina: working media
 .work/
 *.log
+
+# build output
+static/*/dist/
+.locum-check.json
