@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
+    "target": "ES2022", "paths": {"@shared/*": ["./src/shared/*"]},
     "module": "commonjs",
     "moduleResolution": "node",
     "lib": ["ES2022"],

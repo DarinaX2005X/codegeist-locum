@@ -1,0 +1,6 @@
+/* Kit page scaffolding on top of design/kit/kit.css. Inside Jira the page is about 1100 px wide,
+   so its columns may shrink, the button states grid scrolls inside its block, and the open menu
+   specimen keeps to its column instead of widening the whole page. */
+.kit-main, .kit-sec, .kit-block { grid-template-columns: minmax(0, 1fr); }
+.kit-grid--states { overflow-x: auto; padding-bottom: var(--s-1); }
+.kit-pickers .lc-menu--static { width: auto; max-width: 360px; }

@@ -204,6 +204,7 @@ function passFor(c: Caught, absence: Absence): Pass {
 
 /** Acts once for one (event, absent person). Returns null when this event was already handled. */
 export async function catchOne(p: Ports, c: Caught, absence: Absence, away: Map<string, Absence>): Promise<CoverEvent | null> {
+  if (p.canReadSource && !await p.canReadSource(absence.accountId, c.ref)) return null;
   if (!(await p.claim(`event:${c.id}`))) return null;
   if (c.extraClaim && !(await p.claim(c.extraClaim))) return null;
 
@@ -223,8 +224,9 @@ export async function catchOne(p: Ports, c: Caught, absence: Absence, away: Map<
     result: 'skipped',
   };
 
+  let answeredAt: number | undefined;
   try {
-    const map = await p.coverMap(absence.id);
+    const [map, absentName] = await Promise.all([p.coverMap(absence.id), p.userName(absence.accountId)]);
     if (!map) {
       ev.error = 'No cover map has been accepted for this absence yet, so Locum left it waiting for you.';
       return await finish(p, ev);
@@ -238,34 +240,38 @@ export async function catchOne(p: Ports, c: Caught, absence: Absence, away: Map<
     if (cover && !usable(cover)) cover = !r.held && usable(map.fallback) ? map.fallback : null;
     ev.cover = cover;
 
-    const absentName = await p.userName(absence.accountId);
     const backOn = dayLabel(backOnDate(absence.to));
     let did: ReplyDid;
     let coverRef: { accountId: string; name: string } | undefined;
-    let help: { accountId: string; name: string } | undefined;
 
+    if (cover && p.canReadSource && !await p.canReadSource(cover, c.ref)) {
+      ev.cover = null;
+      ev.error = 'Your cover cannot read this item. No changes made.';
+      return finish(p, ev);
+    }
     if (cover) {
-      coverRef = { accountId: cover, name: await p.userName(cover) };
       const pass = passFor(c, absence);
-      const act = pass === 'none' ? null : await runPass(p, pass, c, cover, absence);
+      const [coverName, act] = await Promise.all([p.userName(cover), pass === 'none' ? null : runPass(p, pass, c, cover, absence)]);
+      coverRef = { accountId: cover, name: coverName };
       if (act) ev.actions.push(act);
       const passed = act && (act.status === 'ok' || (act.status === 'skipped' && act.detail?.startsWith('already')));
       did = !passed ? 'notified' : pass === 'assign' ? 'assigned' : pass === 'add-approver' ? 'approver' : 'watching';
-      if (act?.status === 'ok' && c.jira) await markIssue(p, c, ev, absence, cover, topicName);
     } else {
       did = r.held ? 'held' : 'gap';
-      const helper = usable(r.helper) ? r.helper : usable(map.fallback) ? map.fallback : null;
-      if (helper) help = { accountId: helper, name: await p.userName(helper) };
     }
 
-    ev.actions.push(await postReply(p, c, ev, { absentName, backOn, topicName, did, item: c.replyItem, cover: coverRef, help }));
+    ev.actions.push(await postReply(p, c, ev, { absentName, backOn, topicName, did, item: c.replyItem, cover: coverRef }));
+    answeredAt = p.now();
+    // After the reply, so the thread answers first: the property the cover's issue panel reads.
+    if (cover && c.jira && ev.actions.some((a) => a.kind !== 'reply' && a.status === 'ok')) await markIssue(p, c, ev, absence, cover, topicName);
   } catch (e) {
     ev.actions.push({ kind: 'reply', status: 'failed', detail: `Locum could not finish this catch: ${errText(e)}` });
   }
-  return finish(p, ev);
+  return finish(p, ev, answeredAt);
 }
 
-async function finish(p: Ports, ev: CoverEvent): Promise<CoverEvent> {
+/** latencyMs: from the event's own time to the moment the thread was answered (or the catch ended). */
+async function finish(p: Ports, ev: CoverEvent, answeredAt?: number): Promise<CoverEvent> {
   const failed = ev.actions.filter((a) => a.status === 'failed');
   const passOk = ev.actions.some((a) => a.kind !== 'reply' && a.status === 'ok');
   const replyOk = ev.actions.some((a) => a.kind === 'reply' && a.status === 'ok');
@@ -274,7 +280,7 @@ async function finish(p: Ports, ev: CoverEvent): Promise<CoverEvent> {
   else if (failed.length) ev.result = 'failed';
   else ev.result = 'skipped';
   if (failed.length) ev.error = failed.map((a) => a.detail).filter(Boolean).join(' ');
-  ev.latencyMs = Math.max(0, p.now() - Date.parse(ev.eventAt)); // event time → the catch finished (reply posted)
+  ev.latencyMs = Math.max(0, (answeredAt ?? p.now()) - Date.parse(ev.eventAt));
   await p.saveEvent(ev);
   return ev;
 }
@@ -286,7 +292,7 @@ async function runPass(p: Ports, pass: Exclude<Pass, 'none'>, c: Caught, cover: 
     if (pass === 'assign') {
       const before = await p.jira.assignee(issueId);
       if (before !== absence.accountId) return { kind: 'assign', status: 'skipped', detail: `${key} is no longer assigned to the person who is out`, before, after: before };
-      await p.jira.assign(issueId, cover);
+      await p.jira.assign(issueId, cover, absence.accountId);
       const after = await p.jira.assignee(issueId);
       if (after !== cover) return { kind: 'assign', status: 'failed', detail: `Jira did not keep the new assignee on ${key}`, before, after };
       return { kind: 'assign', status: 'ok', before, after };
@@ -294,6 +300,7 @@ async function runPass(p: Ports, pass: Exclude<Pass, 'none'>, c: Caught, cover: 
     if (pass === 'watch') {
       if (await p.jira.isWatching(issueId, cover)) return { kind: 'watch', status: 'skipped', detail: 'already watching', before: cover, after: cover };
       await p.jira.addWatcher(issueId, cover);
+      if (!await p.jira.isWatching(issueId, cover)) return { kind: 'watch', status: 'failed', detail: 'Jira did not confirm this watcher on ' + key };
       return { kind: 'watch', status: 'ok', before: null, after: cover };
     }
     const field = c.jira!.issue.approversField || (await p.jira.approversField());
@@ -366,11 +373,13 @@ export async function undoEvent(p: Ports, id: string, by: string): Promise<Cover
       if (a.kind === 'assign' && issueId) {
         const now = await p.jira.assignee(issueId);
         if (now === a.after) {
-          await p.jira.assign(issueId, (a.before as string | null) ?? null);
+          await p.jira.assign(issueId, (a.before as string | null) ?? null, ev.absent);
+          if (await p.jira.assignee(issueId) !== a.before) throw new Error('Jira did not restore the previous assignee.');
           notes.push(`${await name(a.after as string)} no longer has it`);
         } else notes.push(`left the assignee as is, it changed since to ${await name(now)}`);
       } else if (a.kind === 'watch' && issueId && a.after) {
-        await p.jira.removeWatcher(issueId, a.after as string);
+        if (await p.jira.isWatching(issueId, a.after as string)) await p.jira.removeWatcher(issueId, a.after as string);
+        if (await p.jira.isWatching(issueId, a.after as string)) throw new Error('Jira did not remove the watcher.');
         notes.push(`${await name(a.after as string)} stopped watching`);
       } else if (a.kind === 'add-approver' && issueId) {
         const field = await p.jira.approversField();

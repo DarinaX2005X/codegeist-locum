@@ -20,7 +20,6 @@ export interface ReplyInput {
   did: ReplyDid;
   item: ReplyItem;
   cover?: { accountId: string; name: string }; // the colleague; absent for held/gap
-  help?: { accountId: string; name: string; topicName?: string }; // for held/gap: someone who can help if it can't wait
 }
 
 /** A run of the second line: plain text or a mention of a person. */
@@ -76,18 +75,13 @@ export function replyParts(r: ReplyInput): { first: string; second: Part[] } {
       ];
       break;
     case 'held':
-      second = [{ text: `Only ${a} has worked on ${r.topicName}, so this waits until ${a} is back.` }, ...helpParts(r)];
+      second = [{ text: `Only ${a} has worked on ${r.topicName}, so this waits until ${a} is back.` }];
       break;
     case 'gap':
     default:
-      second = [{ text: `Nobody else can take ${r.topicName} right now, so this waits until ${a} is back.` }, ...helpParts(r)];
+      second = [{ text: `Nobody else can take ${r.topicName} right now, so this waits until ${a} is back.` }];
   }
   return { first, second: merge(second) };
-}
-
-function helpParts(r: ReplyInput): Part[] {
-  if (!r.help) return [];
-  return [{ text: ' If it can’t wait, ' }, { mention: r.help }, { text: r.help.topicName ? ` covers ${r.help.topicName} and can help.` : ' can help.' }];
 }
 
 function merge(parts: Part[]): Part[] {

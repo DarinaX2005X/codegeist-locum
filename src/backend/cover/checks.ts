@@ -6,7 +6,7 @@
 import type { Absence, CoverEvent, CoverMap } from '../../shared/types';
 import { confluenceApi, defineJob, enc, jiraApi, keys, kvs, listByPrefix, newId } from '../platform';
 import { DEFAULT_POLICY } from './policy';
-import { undoEvent } from './handle';
+import { handleJiraEvent, undoEvent } from './handle';
 import { discoverLeave } from './leave';
 import { appAccounts, approversFieldId, livePorts, todayUtc } from './live';
 
@@ -65,6 +65,7 @@ export function registerCoverChecks() {
       to,
       kind: 'leave',
       note: 'live cover check',
+      coverMapVersion: 1,
       status: 'active',
       policy: q(b, 'mode') === 'reply-only' ? { ...DEFAULT_POLICY, mode: 'reply-only' } : DEFAULT_POLICY,
       source: 'locum',
@@ -114,7 +115,7 @@ export function registerCoverChecks() {
       return r.key as string;
     };
     if (kind === 'mention') {
-      const key = issueKey || (await newIssue({}));
+      const key = issueKey || (await newIssue(q(b, 'labels') ? { labels: [q(b, 'labels')] } : {}));
       const c = await jiraApi.post(as, `/rest/api/3/issue/${key}/comment`, { body: adfMention('Could you check the numbers here before Friday? ', absence.accountId) });
       return { kind, issue: key, comment: c.id, firedAt };
     }
@@ -171,7 +172,43 @@ export function registerCoverChecks() {
     return { count: events.length, events: events.slice(0, Number(q(b, 'limit') || 20)) };
   });
 
+  /** The issue as Jira has it now (GET read-back): assignee, watchers, approvers, pending approvals, Locum's replies. */
+  step('cover-verify', async (b) => {
+    const key = q(b, 'issue') || '';
+    const field = await approversFieldId();
+    const apps = await appAccounts();
+    const i = await jiraApi.get('app', `/rest/api/3/issue/${enc(key)}?fields=assignee,comment${field ? `,${field}` : ''}`);
+    const w = await jiraApi.get('app', `/rest/api/3/issue/${enc(key)}/watchers`);
+    const ap = await jiraApi.raw('app', `/rest/servicedeskapi/request/${enc(key)}/approval`);
+    return {
+      issue: key,
+      assignee: i.fields?.assignee?.displayName || null,
+      watchers: (w.watchers || []).map((u: any) => u.displayName),
+      approvers: field ? (i.fields?.[field] || []).map((u: any) => u.displayName) : [],
+      pendingApprovals: ap.ok ? (ap.body?.values || []).map((a: any) => ({ decision: a.finalDecision, approvers: (a.approvers || []).map((x: any) => x.approver?.displayName) })) : null,
+      locumReplies: (i.fields?.comment?.comments || []).filter((c: any) => apps.includes(c.author?.accountId)).map((c: any) => c.id),
+    };
+  });
+
   step('cover-undo', async (b) => ({ event: await undoEvent(livePorts(), q(b, 'id') || '', asOf(b)) }));
+
+  /** Delivers the same Jira event again (Forge may redeliver): rebuilt from a stored CoverEvent id. Must do nothing. */
+  step('cover-replay', async (b) => {
+    const id = q(b, 'id') || '';
+    const [key, absent] = id.split('|');
+    const parts = key.split(':');
+    const timestamp = parts.pop()!;
+    const commentId = parts.pop()!;
+    const issueId = parts.pop()!;
+    const eventType = parts.join(':');
+    const event: any = { eventType, timestamp, atlassianId: asOf(b), selfGenerated: false, issue: { id: issueId }, mentionedAccountIds: [absent] };
+    if (commentId) event.comment = { id: commentId };
+    if (eventType === 'avi:jira:assigned:issue') event.changelog = { items: [{ field: 'assignee', to: absent }] };
+    const before = (await listByPrefix<CoverEvent>('cev:', 500)).length;
+    const out = await handleJiraEvent(livePorts(), event);
+    const after = (await listByPrefix<CoverEvent>('cev:', 500)).length;
+    return { outcome: out.status, newEvents: after - before };
+  });
 
   step('cover-clean', async (b) => {
     const as = asOf(b);

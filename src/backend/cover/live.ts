@@ -1,6 +1,8 @@
 // Ports on Forge: Jira and Confluence as the app (acts read «Locum» in history), KVS for absences, cover
 // maps, once-keys and CoverEvents. One CoverEvent per key; never a shared list written from a trigger.
-import type { CoverEvent, CoverMap, HandoffNote } from '../../shared/types';
+import { readMap } from '../absence/store';
+import { canReadSource } from './access';
+import type { Absence, CoverEvent, HandoffNote } from '../../shared/types';
 import { confluenceApi, enc, jiraApi, keys, kvs, once, release } from '../platform';
 import { activeAbsences } from './absences';
 import { cached } from './cache';
@@ -39,13 +41,9 @@ export const appAccounts = () =>
     true,
   );
 
-const names = new Map<string, string>();
 export async function userName(accountId: string): Promise<string> {
-  if (names.has(accountId)) return names.get(accountId)!;
   const r = await jiraApi.raw(APP, `/rest/api/3/user?accountId=${enc(accountId)}`);
-  const name = (r.ok && r.body?.displayName) || 'A colleague';
-  names.set(accountId, name);
-  return name;
+  return (r.ok && r.body?.displayName) || 'A colleague';
 }
 
 const userIds = (v: unknown): string[] => (Array.isArray(v) ? v.map((u: any) => u?.accountId).filter(Boolean) : []);
@@ -74,11 +72,9 @@ async function issueFacts(issueId: string): Promise<IssueFacts> {
 
 async function confluenceComment(id: string, location?: 'footer' | 'inline'): Promise<ConfluenceComment> {
   const order: ('footer' | 'inline')[] = location === 'inline' ? ['inline', 'footer'] : ['footer', 'inline'];
-  let last: unknown;
   for (const loc of order) {
     const r = await confluenceApi.raw(APP, `/wiki/api/v2/${loc}-comments/${enc(id)}?body-format=storage`);
     if (!r.ok) {
-      last = r.body;
       continue;
     }
     const b = r.body;
@@ -92,18 +88,13 @@ async function confluenceComment(id: string, location?: 'footer' | 'inline'): Pr
       url: b._links?.base && b._links?.webui ? `${b._links.base}${b._links.webui}` : '',
     };
   }
-  throw new Error(`comment ${id} not readable: ${JSON.stringify(last).slice(0, 200)}`);
+  throw new Error('The Confluence comment is unavailable.');
 }
 
-const spaces = new Map<string, { key?: string; name?: string }>();
 async function confluencePage(id: string, withBodies: boolean): Promise<ConfluencePage> {
   const b = await confluenceApi.get(APP, `/wiki/api/v2/pages/${enc(id)}${withBodies ? '?body-format=storage' : ''}`);
-  let space = spaces.get(String(b.spaceId));
-  if (!space) {
-    const s = await confluenceApi.raw(APP, `/wiki/api/v2/spaces/${enc(String(b.spaceId))}`);
-    space = { key: s.body?.key, name: s.body?.name };
-    spaces.set(String(b.spaceId), space);
-  }
+  const s = await confluenceApi.raw(APP, `/wiki/api/v2/spaces/${enc(String(b.spaceId))}`);
+  const space = { key: s.body?.key, name: s.body?.name };
   const version = Number(b.version?.number || 1);
   let previousStorage: string | undefined;
   if (withBodies && version > 1) {
@@ -136,15 +127,20 @@ export function livePorts(): Ports {
     today: () => todayUtc(),
     appAccounts,
     absencesToday: () => activeAbsences(todayUtc()),
-    coverMap: async (absenceId) => ((await kvs.get<CoverMap>(keys.coverMap(absenceId))) as CoverMap | undefined) || null,
+    canReadSource: (actor, ref) => canReadSource(actor, ref, true),
+    coverMap: async (id) => {
+      // A prefix scan can lag behind cancellation. Recheck the authoritative keys.
+      const [a, map] = await Promise.all([kvs.get<Absence>(keys.absence(id)), readMap(id)]);
+      if (!a?.coverMapVersion || a.status === 'cancelled' || a.status === 'ended' || a.from > todayUtc() || a.to < todayUtc()) return null;
+      return map?.version === a.coverMapVersion && map.absenceId === id ? map : null;
+    },
     userName,
     claim: (key) => once(key),
     release: (key) => release(key),
     saveEvent: async (ev: CoverEvent) => {
       const existing = await eventKeyOf(ev.id);
       const key = existing || keys.coverEvent(ev.absenceId, Date.parse(ev.receivedAt), ev.id);
-      await kvs.set(key, ev);
-      if (!existing) await kvs.set(keys.coverEventIndex(ev.id), key);
+      await kvs.transact().set(key, ev).set(keys.coverEventIndex(ev.id), key).execute();
     },
     getEvent: async (id) => {
       const key = await eventKeyOf(id);
@@ -153,7 +149,10 @@ export function livePorts(): Ports {
     jira: {
       issue: issueFacts,
       assignee: async (issueId) => (await jiraApi.get(APP, `/rest/api/3/issue/${enc(issueId)}?fields=assignee`)).fields?.assignee?.accountId || null,
-      assign: async (issueId, accountId) => {
+      assign: async (issueId, accountId, authorizedBy) => {
+        if (!authorizedBy) throw new Error('Assignment requires an owner.');
+        const check = await jiraApi.get(authorizedBy, '/rest/api/3/mypermissions?issueId=' + enc(issueId) + '&permissions=ASSIGN_ISSUES');
+        if (!check?.permissions?.ASSIGN_ISSUES?.havePermission) throw new Error('The owner cannot assign this issue.');
         await jiraApi.put(APP, `/rest/api/3/issue/${enc(issueId)}/assignee`, { accountId });
       },
       isWatching: async (issueId, accountId) => {

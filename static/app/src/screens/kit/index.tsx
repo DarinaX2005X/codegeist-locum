@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import '../../kit';
 import '@design/kit/kit.css';
+import './kit-page.css';
 import { Button, Logo } from '../../kit';
 import { Brand, Controls, Tokens } from './controls';
 import { TheSlip } from './object';

@@ -42,7 +42,7 @@ export interface ConfluencePage {
 export interface JiraPort {
   issue(issueId: string): Promise<IssueFacts>;
   assignee(issueId: string): Promise<string | null>;
-  assign(issueId: string, accountId: string | null): Promise<void>;
+  assign(issueId: string, accountId: string | null, authorizedBy?: string): Promise<void>;
   isWatching(issueId: string, accountId: string): Promise<boolean>;
   addWatcher(issueId: string, accountId: string): Promise<void>;
   removeWatcher(issueId: string, accountId: string): Promise<void>;
@@ -65,6 +65,7 @@ export interface ConfluencePort {
 export interface Ports {
   now(): number;
   today(): string; // YYYY-MM-DD
+  canReadSource?(actor: string, ref: CoverEvent["source"]["ref"]): Promise<boolean>;
   appAccounts(): Promise<string[]>; // Locum's own app user(s): their events are never caught
   absencesToday(): Promise<Absence[]>; // every absence active today (Locum and HR leave)
   coverMap(absenceId: string): Promise<CoverMap | null>;

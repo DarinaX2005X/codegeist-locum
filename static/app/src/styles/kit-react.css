@@ -1,6 +1,10 @@
 /* What the React port adds to design/components.css and design/screens.css.
    Values come from design/tokens.css only. */
 
+/* A screen's one column may shrink to the phone: without this, a fixed-width child such as the
+   Ask Locum slot (400 px) sets the column's minimum and the board runs 58 px past a 390 px screen. */
+.lc-screen, .lc-rows, .lc-dialog { grid-template-columns: minmax(0, 1fr); }
+
 /* A menu near the bottom of a scroll area opens upward, from the trigger's top right. */
 .lc-menu[data-up] { top: auto; bottom: calc(100% + 6px); transform-origin: bottom right; }
 @keyframes lc-pop-up { from { opacity: 0; transform: translateY(4px) scale(0.98); } }

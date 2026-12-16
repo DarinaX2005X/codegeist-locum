@@ -181,6 +181,7 @@ export interface CoverAssignment {
 }
 
 export interface CoverMap {
+  people?: Person[];
   absenceId: string;
   version: number; // +1 on every saved change; expected-version check on write
   topics: Topic[];
@@ -471,16 +472,13 @@ export interface SiteHealth extends SignalHealth {
 
 /** Resolver functions: name → [payload, data]. The UI calls them through bridge/api.ts only. */
 export interface ResolverMap {
+  'issue.preview': [{ key: string }, { key: string; title: string; projectKey: string; components: string[]; labels: string[] }];
+  'issue.note': [Record<string,never>, {until:string;owner:string;matched:boolean;returned:boolean;done:boolean}|null];
   'site.health': [Record<string, never>, SiteHealth];
   'people.list': [{ query?: string; projectKey?: string }, Person[]];
-  'directory.setRole': [{ accountId: string; role: string }, Person];
   'board.get': [{ from: string; weeks: number }, { people: Person[]; absences: Absence[]; gaps: { date: string; topic: TopicRef; absent: string; why: string }[] }];
   'absence.save': [Omit<Absence, 'id' | 'createdAt' | 'createdBy' | 'planIds' | 'status'> & { id?: string }, Absence];
   'absence.cancel': [{ absenceId: string }, Absence];
-  'absence.importLeaveRequests': [{ deskKey?: string }, Absence[]];
-  'leave.config.get': [Record<string, never>, LeaveSourceConfig | null];
-  'leave.config.set': [LeaveSourceConfig, LeaveSourceConfig];
-  'leave.requests': [{ from: string; to: string }, LeaveRequest[]];
   'cover.compute': [{ absenceId: string }, CoverMap];
   'cover.get': [{ absenceId: string }, CoverMap];
   'cover.decide': [{ absenceId: string; version: number; changes: { topic: TopicRef; cover: string | null; from?: string; to?: string }[] }, { version: number }];
@@ -493,14 +491,7 @@ export interface ResolverMap {
   'transfer.status': [{ runId: string }, { run: TransferRun; transfers: Transfer[] }];
   'transfer.retry': [{ runId: string; rowIds: ItemRef[] }, TransferRun];
   'return.compute': [{ absenceId: string }, ReturnPad];
-  'return.apply': [{ absenceId: string; version: number }, TransferRun];
-  'backtest.run': [{ projectKeys: string[] }, BacktestResult];
-  'backtest.get': [{ projectKeys: string[] }, BacktestResult | null];
-  'audit.list': [{ from: string; to: string }, CoverEvent[]];
-  'audit.csv': [{ from: string; to: string }, string];
-  'sample.create': [Record<string, never>, SampleRegistry];
-  'sample.status': [Record<string, never>, SampleRegistry | null];
-  'sample.remove': [Record<string, never>, SampleRegistry];
+  'return.apply': [{ absenceId: string; version: number; rowIds?: ItemRef[] }, TransferRun];
 }
 
 export type ResolverName = keyof ResolverMap;
@@ -508,15 +499,4 @@ export type ResolverPayload<N extends ResolverName> = ResolverMap[N][0];
 export type ResolverData<N extends ResolverName> = ResolverMap[N][1];
 
 /** Rovo agent and MCP actions: one implementation each (src/backend/actions/). */
-export type ActionKey =
-  | 'who-covers'
-  | 'team-availability'
-  | 'mark-out'
-  | 'route-item'
-  | 'propose-hand-off'
-  | 'apply-hand-off'
-  | 'return-brief';
-
-/** Kept here so the UI, the reply and the agent label things the same way. */
-export const ROUTES = ['board', 'mark-out', 'switchboard', 'before-you-go', 'return', 'proof', 'sample', 'ask', 'kit'] as const;
-export type RouteName = (typeof ROUTES)[number];
+export type ActionKey = 'who-covers' | 'return-brief';

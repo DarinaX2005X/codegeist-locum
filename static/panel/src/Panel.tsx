@@ -1,17 +1,40 @@
 import React, { useEffect, useState } from 'react';
-import { getUiContext } from '@app/bridge/api';
+import { callOrThrow } from '@app/bridge/api';
+import logo from '@design/brand/locum-forest.svg';
+import type { ResolverData } from '@shared/types';
 
-/** Placeholder until the cover builder reads `locum.handoff` and the CoverEvent for this issue. */
 export function Panel() {
-  const [key, setKey] = useState<string>();
+  const [note, setNote] = useState<ResolverData<'issue.note'>>();
+  const [error, fail] = useState('');
   useEffect(() => {
-    getUiContext().then((c) => setKey(c.issueKey)).catch(() => undefined);
+    callOrThrow('issue.note', {})
+      .then(setNote)
+      .catch((e) => fail(e.message));
   }, []);
   return (
-    <div style={{ padding: 'var(--s-3)', fontFamily: 'var(--font)', color: 'var(--color-text)' }}>
-      <p className="lc-body" style={{ color: 'var(--color-text-quiet)', margin: 0 }}>
-        {key ? `Nobody covering ${key} is out.` : 'Locum'}
-      </p>
+    <div className="lc-root" style={{ padding: 16, background: '#103d32', color: 'white', borderRadius: 14 }}>
+      <img alt="Locum" src={logo} height={22} />
+      {note ? (
+        <>
+          <h3>
+            {note.done
+              ? 'Completed'
+              : note.returned
+                ? 'Returned'
+                : !note.matched
+                  ? 'Owner changed'
+                  : 'Handed off'}
+          </h3>
+          <div>
+            Current assignee В· <b>{note.owner}</b>
+          </div>
+          <small>Scheduled cover through {note.until} UTC</small>
+        </>
+      ) : (
+        <p>
+          {error || (note === undefined ? 'Checking handoffвЂ¦' : 'No Locum handoff note on this issue.')}
+        </p>
+      )}
     </div>
   );
 }

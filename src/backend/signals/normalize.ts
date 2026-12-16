@@ -45,9 +45,20 @@ export function contextOf(issue: any): ItemRef[] {
   return [...new Set(out)];
 }
 
-export function issueToWorkItem(issue: any, baseUrl: string): WorkItem {
+/** The JSM «Approvers» field (a multi-user picker); its id differs per site, so it is found by name and schema. */
+export function findApproversField(fields: any[]): string | undefined {
+  const hit = (fields || []).find((f) => /^approvers$/i.test(f?.name || '') && /multiuserpicker/.test(f?.schema?.custom || f?.schema?.type || ''));
+  return hit?.id;
+}
+
+export const approverIds = (issue: any, fieldId?: string): string[] =>
+  fieldId && Array.isArray(issue?.fields?.[fieldId]) ? issue.fields[fieldId].map((u: any) => u?.accountId).filter(Boolean).sort() : [];
+
+export function issueToWorkItem(issue: any, baseUrl: string, approversField?: string): WorkItem {
   const f = issue.fields || {};
+  const approvers = approverIds(issue, approversField);
   return {
+    ...(approvers.length ? { approvers } : {}),
     ref: issueRef(issue.id),
     kind: 'issue',
     key: issue.key,
@@ -73,7 +84,7 @@ export function issueToWorkItem(issue: any, baseUrl: string): WorkItem {
  * What the people on one issue did: the assignee (resolver when it is done), the reporter, and
  * commenters when comments were fetched. These are «last N items» activity, with no calendar window.
  */
-export function issueToActivity(issue: any, opts: { comments?: boolean } = {}): ActivityItem[] {
+export function issueToActivity(issue: any, opts: { comments?: boolean; approversField?: string } = {}): ActivityItem[] {
   const f = issue.fields || {};
   const ref = issueRef(issue.id);
   const base = {
@@ -91,6 +102,9 @@ export function issueToActivity(issue: any, opts: { comments?: boolean } = {}): 
   }
   if (f.reporter?.accountId && f.reporter.accountId !== f.assignee?.accountId) {
     out.push({ ...base, actor: f.reporter.accountId, role: 'reporter', at: toIso(f.created || f.updated) || '' });
+  }
+  for (const who of approverIds(issue, opts.approversField)) {
+    out.push({ ...base, actor: who, role: 'approver', at: toIso(f.updated || f.created) || '' });
   }
   if (opts.comments) {
     const seen = new Set<string>();
@@ -211,6 +225,9 @@ export function foldTwgState(calls: { state: TwgCallState; error?: string }[]): 
   if (errors.length) return 'unavailable';
   return 'empty';
 }
+
+/** A Teamwork Graph team as an ItemRef: the engine reads any item that is neither jira: nor confluence: as a team. */
+export const teamItem = (teamAri: string): ItemRef => `manual:team:${teamAri}`;
 
 export function twgNote(state: SignalHealth['teamworkGraph'], subjectName: string, found: { teams: number; pages: number }): string | null {
   switch (state) {

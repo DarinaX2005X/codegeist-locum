@@ -30,6 +30,39 @@ describe('live cover: Jira mention', () => {
     expect(site.events.size).toBe(1);
   });
 
+  it('does not post when the source is restricted or the cover cannot read it', async () => {
+    const { site, ports } = makeSite();
+    const issue = addIssue(site);
+    ports.canReadSource = async () => false;
+    await handleJiraEvent(ports, mentionEvent(issue, [ALANA]));
+    expect(site.events.size).toBe(0);
+    ports.canReadSource = async actor => actor === ALANA;
+    const out = await handleJiraEvent(ports, mentionEvent(issue, [ALANA]));
+    expect(out.status === 'caught' && out.events[0].error).toContain('cannot read');
+    expect(issue.comments).toHaveLength(0);
+    expect(issue.watchers).toHaveLength(0);
+  });
+
+  it('will not notify a runner-up when the user intentionally leaves a topic open', async () => {
+    const { site, ports } = makeSite();
+    const issue = addIssue(site);
+    const row = site.maps.abs_1!.assignments.find(a => a.topic === 'project:FAC')!;
+    row.cover = null;
+    row.changedByUser = true;
+    await handleJiraEvent(ports, mentionEvent(issue, [ALANA]));
+    expect(textOf(issue.comments[0].body)).not.toContain('@');
+    expect(issue.watchers).toHaveLength(0);
+  });
+
+  it('never reports an unverified watcher as added', async () => {
+    const { site, ports } = makeSite();
+    const issue = addIssue(site);
+    ports.jira.addWatcher = async () => {};
+    const out = await handleJiraEvent(ports, mentionEvent(issue, [ALANA]));
+    expect(out.status === 'caught' && out.events[0].actions[0]).toMatchObject({kind:'watch', status:'failed'});
+    expect(textOf(issue.comments[0].body)).not.toContain('now watching');
+  });
+
   it('a repeated identical event does nothing', async () => {
     const { site, ports } = makeSite();
     const issue = addIssue(site);
@@ -154,7 +187,7 @@ describe('live cover: assignment and undo', () => {
 });
 
 describe('live cover: who covers', () => {
-  it('a held topic stays with the owner and the reply says who can help', async () => {
+  it('a held topic stays private and does not notify the fallback', async () => {
     const { site, ports } = makeSite();
     const issue = addIssue(site, { labels: ['nordea'] });
     const out = await handleJiraEvent(ports, mentionEvent(issue, [ALANA]));
@@ -163,7 +196,7 @@ describe('live cover: who covers', () => {
     expect(ev.actions.map((a) => a.kind)).toEqual(['reply']);
     expect(issue.watchers).toEqual([]);
     expect(textOf(issue.comments[0].body)).toBe(
-      'Alana is out of office and back on Wed 6 Jan.\nOnly Alana has worked on Nordea reconciliation, so this waits until Alana is back. If it can’t wait, @Mitch Davis can help.',
+      'Alana is out of office and back on Wed 6 Jan.\nOnly Alana has worked on Nordea reconciliation, so this waits until Alana is back.',
     );
   });
 

@@ -5,7 +5,7 @@ import '@design/components.css';
 import { App } from './App';
 import { enableTheme } from './bridge/api';
 
-void enableTheme();
+if (window.parent!==window) void enableTheme();
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />

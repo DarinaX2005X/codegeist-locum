@@ -4,11 +4,11 @@ import { kvs, listByPrefix, mapLimit, type Actor } from '../platform';
 import type { Absence, ActivityItem, CoWork, ItemRef, Person, SignalBundle, SignalHealth, WorkItem } from '../../shared/types';
 import { Budget } from './budget';
 import {
-  addDays, buildCoWork, foldTwgState, isRealColleague, issueToActivity, issueToWorkItem, lastNPerActor, overlaps, pickPool,
+  findApproversField, addDays, buildCoWork, foldTwgState, isRealColleague, issueToActivity, issueToWorkItem, lastNPerActor, overlaps, pickPool,
   plural, twgNote, userToPerson, type LeaveFound,
 } from './normalize';
 import {
-  approvedLeaveRequests, assignableIn, contributedPages, myTimeZone, pageVersionAuthors, probeConfluence, quote, searchIssues, siteInfo,
+  allFields, approvedLeaveRequests, assignableIn, contributedPages, myTimeZone, pageVersionAuthors, probeConfluence, quote, searchIssues, siteInfo,
   twgPageContributors, twgSubject, usersByIds, type TwgSubject,
 } from './sources';
 
@@ -52,10 +52,10 @@ function statusFor(a: { from: string; to: string }, today: string): Absence['sta
 
 /** Absences Locum stores itself, still relevant for the window. */
 export async function locumAbsences(window: { from: string; to: string }): Promise<Absence[]> {
-  const rows = await listByPrefix<Absence>('absence:', 200);
+  const rows = await listByPrefix<Absence>('absence:', Number.MAX_SAFE_INTEGER);
   return rows
-    .map((r) => r.value)
-    .filter((a) => a && a.accountId && a.status !== 'cancelled' && overlaps(a, window))
+    .map((r) => ({ ...r.value, note: undefined, kind: 'other' as const }))
+    .filter((a) => a && a.accountId && a.coverMapVersion && a.status !== 'cancelled' && a.status !== 'ended' && overlaps(a, window))
     .sort((a, b) => a.from.localeCompare(b.from) || a.id.localeCompare(b.id));
 }
 
@@ -100,19 +100,25 @@ async function collect(opts: SignalOptions): Promise<SignalBundle> {
   const subject = opts.subject;
 
   // ---- Phase A: everything that needs only the subject ----
-  const [site, tz, subjectUsers] = await Promise.all([
+  const [site, fieldList, tz, subjectUsers] = await Promise.all([
     budget.run('The site address', () => siteInfo(as), { baseUrl: '' }),
+    budget.run('The site’s Jira fields', () => allFields(as), [] as any[]),
     budget.run('The site time zone', () => myTimeZone(as), undefined),
     budget.run('The person’s Jira profile', () => usersByIds(as, [subject]), [] as any[]),
   ]);
   const today = opts.today || todayIn(tz);
   const subjectName = subjectUsers[0]?.displayName || 'this person';
   const horizon = { from: today < opts.period.from ? today : opts.period.from, to: [addDays(today, 28), opts.period.to].sort().pop()! };
+  const approversField = findApproversField(fieldList);
+  const fieldsFor = (more = '') => [approversField, more].filter(Boolean).join(',');
+  const approverJql = approversField ? `cf[${approversField.replace('customfield_', '')}] = "${subject}"` : '';
 
-  const [openSubject, recentSubject, reportedSubject, confluence, twgS, stored, leave] = await Promise.all([
-    budget.run(`Open Jira work of ${subjectName}`, () => searchIssues(as, `assignee = "${subject}" AND statusCategory != Done ORDER BY duedate ASC, updated DESC`, 100, 'comment'), [] as any[]),
-    budget.run(`Recent Jira work of ${subjectName}`, () => searchIssues(as, `assignee = "${subject}" ORDER BY updated DESC`, N), [] as any[]),
-    budget.run(`Jira items reported by ${subjectName}`, () => searchIssues(as, `reporter = "${subject}" AND assignee != "${subject}" ORDER BY updated DESC`, Math.max(5, Math.floor(N / 2))), [] as any[]),
+  const [openSubject, recentSubject, reportedSubject, approvalsOpen, approvalsPast, confluence, twgS, stored, leave] = await Promise.all([
+    budget.run(`Open Jira work of ${subjectName}`, () => searchIssues(as, `assignee = "${subject}" AND statusCategory != Done ORDER BY duedate ASC, updated DESC`, 100, fieldsFor('comment')), [] as any[]),
+    budget.run(`Recent Jira work of ${subjectName}`, () => searchIssues(as, `assignee = "${subject}" ORDER BY updated DESC`, N, fieldsFor()), [] as any[]),
+    budget.run(`Jira items reported by ${subjectName}`, () => searchIssues(as, `reporter = "${subject}" AND assignee != "${subject}" ORDER BY updated DESC`, Math.max(5, Math.floor(N / 2)), fieldsFor()), [] as any[]),
+    approverJql ? budget.run(`Approvals waiting on ${subjectName}`, () => searchIssues(as, `${approverJql} AND statusCategory != Done ORDER BY updated DESC`, 50, fieldsFor()), [] as any[]) : Promise.resolve([] as any[]),
+    approverJql ? budget.run(`Approvals ${subjectName} was asked for`, () => searchIssues(as, `${approverJql} ORDER BY updated DESC`, N, fieldsFor()), [] as any[]) : Promise.resolve([] as any[]),
     budget.run('Confluence', () => probeConfluence(as), 'not-connected' as SignalHealth['confluence']),
     as === 'app'
       ? Promise.resolve<TwgSubject | null>(null)
@@ -161,15 +167,17 @@ async function collect(opts: SignalOptions): Promise<SignalBundle> {
   const candidates = ranked.filter((id) => isRealColleague(userCache.get(id))).slice(0, poolMax);
 
   // ---- Phase C: each candidate's open work, last N items and pages ----
+  const approvalProjects = [...new Set([...approvalsOpen, ...approvalsPast].map((i: any) => i.fields?.project?.key).filter(Boolean))].sort() as string[];
   const scopeJql = projectKeys.length ? ` AND project in (${quote(projectKeys)})` : '';
   const perPerson = await mapLimit(candidates, 6, async (id) => {
     const name = userCache.get(id)?.displayName || 'a colleague';
-    const [open, recent, pages] = await Promise.all([
-      projectKeys.length ? budget.run(`Open Jira work of ${name}`, () => searchIssues(as, `assignee = "${id}" AND statusCategory != Done${scopeJql} ORDER BY duedate ASC, updated DESC`, 50), [] as any[], 0.6) : [],
-      projectKeys.length ? budget.run(`Recent Jira work of ${name}`, () => searchIssues(as, `assignee = "${id}"${scopeJql} ORDER BY updated DESC`, N), [] as any[], 0.6) : [],
+    const [open, recent, pages, approvals] = await Promise.all([
+      projectKeys.length ? budget.run(`Open Jira work of ${name}`, () => searchIssues(as, `assignee = "${id}" AND statusCategory != Done${scopeJql} ORDER BY duedate ASC, updated DESC`, 50, fieldsFor()), [] as any[], 0.6) : [],
+      projectKeys.length ? budget.run(`Recent Jira work of ${name}`, () => searchIssues(as, `assignee = "${id}"${scopeJql} ORDER BY updated DESC`, N, fieldsFor()), [] as any[], 0.6) : [],
       confluence === 'ok' ? budget.run(`Confluence pages of ${name}`, () => contributedPages(as, id, 15), { items: [] as ActivityItem[], ids: [] as string[] }, 0.6) : { items: [] as ActivityItem[], ids: [] as string[] },
+      approvalProjects.length && approversField ? budget.run(`Approvals of ${name}`, () => searchIssues(as, `cf[${approversField.replace('customfield_', '')}] = "${id}" AND project in (${quote(approvalProjects)}) ORDER BY updated DESC`, Math.max(5, Math.floor(N / 2)), fieldsFor()), [] as any[], 0.6) : [],
     ]);
-    return { id, open, recent, pages };
+    return { id, open, recent, pages, approvals };
   });
   const subjectPages = confluence === 'ok' ? await budget.run(`Confluence pages of ${subjectName}`, () => contributedPages(as, subject, 15), { items: [] as ActivityItem[], ids: [] as string[] }, 0.5) : { items: [] as ActivityItem[], ids: [] as string[] };
 
@@ -192,9 +200,10 @@ async function collect(opts: SignalOptions): Promise<SignalBundle> {
   // ---- Assemble ----
   const subjectIssues = [...openSubject, ...recentSubject, ...reportedSubject];
   const activityRaw: ActivityItem[] = [
-    ...subjectIssues.flatMap((i) => issueToActivity(i, { comments: true })),
-    ...projectPages.flat().flatMap((i) => issueToActivity(i)),
-    ...perPerson.flatMap((p) => [...p.open, ...p.recent].flatMap((i) => issueToActivity(i))),
+    ...subjectIssues.flatMap((i) => issueToActivity(i, { comments: true, approversField })),
+    ...[...approvalsOpen, ...approvalsPast].flatMap((i) => issueToActivity(i, { approversField })),
+    ...projectPages.flat().flatMap((i) => issueToActivity(i, { approversField })),
+    ...perPerson.flatMap((p) => [...p.open, ...p.recent, ...p.approvals].flatMap((i) => issueToActivity(i, { approversField }))),
     ...subjectPages.items,
     ...perPerson.flatMap((p) => p.pages.items),
   ];
@@ -203,9 +212,9 @@ async function collect(opts: SignalOptions): Promise<SignalBundle> {
 
   const baseUrl = site.baseUrl;
   const workById = new Map<string, WorkItem>();
-  for (const i of [...openSubject, ...perPerson.flatMap((p) => p.open)]) {
+  for (const i of [...openSubject, ...approvalsOpen, ...perPerson.flatMap((p) => p.open)]) {
     if (i.fields?.status?.statusCategory?.key === 'done') continue;
-    workById.set(String(i.id), issueToWorkItem(i, baseUrl));
+    workById.set(String(i.id), issueToWorkItem(i, baseUrl, approversField));
   }
   const openWork = [...workById.values()].sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.ref.localeCompare(b.ref));
 
@@ -235,7 +244,7 @@ async function collect(opts: SignalOptions): Promise<SignalBundle> {
   if (!projectKeys.length) notes.push(`${subjectName} has no Jira work to learn topics from yet, so there are no topics to cover.`);
   else notes.push(`Topics and workload come from ${projectKeys.join(', ')}; other projects are not read.`);
   if (leave.found.length || fromLeave.length) notes.push(`${plural(fromLeave.length, 'approved leave request')} read from the HR service desk.`);
-  else if (!leave.typeFound) notes.push('No “Request for Leave” request type found on the service desks: only absences marked in Locum are used.');
+  else if (!leave.typeFound) notes.push('No “Request for Leave” requests found on the service desks: only absences marked in Locum are used.');
   if (leave.skipped) notes.push(`${plural(leave.skipped, 'leave request')} had no readable dates and was left out.`);
   const newest = activity.filter((a) => a.actor === subject).map((a) => a.at).sort().pop();
   if (newest && Date.parse(newest) < Date.now() - 90 * 86_400_000) notes.push(`${subjectName}’s latest activity is older than 90 days, so recent work is counted by items, not by date.`);

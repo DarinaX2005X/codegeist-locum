@@ -1,11 +1,11 @@
 // Feature entry: 02.3 live cover. Catch, route, reply; CoverEvent; undo.
-// Registers the product-event handlers, the cover.events / cover.undo resolvers, and development check steps
-// (`check:cover-*`, run through the locum-check web trigger) that prove the round trip on the live site.
+// Registers the product-event handlers, and the cover.events / cover.undo resolvers.
 import type { CoverEvent } from '../../shared/types';
-import { defineEventHandler, defineResolver, keys, listByPrefix, log, LocumFailure } from '../platform';
+import { canReadSource } from './access';
+import { ownAbsence, ownRecords, signedIn } from '../absence/store';
+import { defineEventHandler, defineResolver, keys, listByPrefix, log, LocumFailure, mapLimit } from '../platform';
 import { handleConfluenceEvent, handleJiraEvent, undoEvent, type Outcome } from './handle';
 import { livePorts } from './live';
-import { registerCoverChecks } from './checks';
 
 function report(product: string, event: any, out: Outcome, ms: number) {
   if (out.status === 'ignored') return; // most site events are not for anyone out: stay quiet
@@ -33,23 +33,42 @@ defineEventHandler('confluence', async (event) => {
   }
 });
 
-/** CoverEvents, newest first: one absence, or every absence when none is given. */
-export async function listCoverEvents(absenceId?: string, since?: string, limit = 300): Promise<CoverEvent[]> {
-  const rows = await listByPrefix<CoverEvent>(absenceId ? keys.coverEventsOf(absenceId) : 'cev:', limit);
+/** The caller establishes ownership before querying the absence prefix. */
+async function listCoverEvents(absenceId: string, since?: string): Promise<CoverEvent[]> {
+  const rows = await listByPrefix<CoverEvent>(keys.coverEventsOf(absenceId), Number.MAX_SAFE_INTEGER);
   const list = rows.map((r) => r.value).filter((e) => !!e && (!since || e.receivedAt >= since));
   return list.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
 }
 
-defineResolver('cover.events', async (payload) => listCoverEvents(payload?.absenceId, payload?.since));
+defineResolver('cover.events', async (payload, ctx) => {
+  const account = signedIn(ctx);
+  if (payload?.since !== undefined && (typeof payload.since !== 'string' || !Number.isFinite(Date.parse(payload.since)))) {
+    throw new LocumFailure('invalid-input', 'Choose a valid start time.');
+  }
+  const since = payload?.since ? new Date(payload.since).toISOString() : undefined;
+  const absences = payload?.absenceId !== undefined
+    ? [await ownAbsence(payload.absenceId, ctx)]
+    : (await ownRecords(ctx)).filter(a => a.coverMapVersion);
+  const byAbsence = await mapLimit(absences, 4, a => listCoverEvents(a.id, since));
+  const mine = byAbsence.flat().filter(e => e.absent === account).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+  const refs = [...new Set(mine.map(e => e.source.ref))];
+  const access = await mapLimit(refs, 6, r => canReadSource(ctx.actor, r));
+  const visible = new Set(refs.filter((_, i) => access[i]));
+  return mine.filter(e => visible.has(e.source.ref));
+});
 
 defineResolver('cover.undo', async (payload, ctx) => {
-  if (!payload?.eventId) throw new LocumFailure('invalid-input', 'Choose a catch to undo.');
+  const account = signedIn(ctx);
+  if (!payload?.eventId || typeof payload.eventId !== 'string' || payload.eventId.length > 512) throw new LocumFailure('invalid-input', 'Choose a catch to undo.');
   try {
-    return await undoEvent(livePorts(), payload.eventId, ctx.accountId);
+    const p = livePorts();
+    const event = await p.getEvent(payload.eventId);
+    if (!event || event.id !== payload.eventId || event.absent !== account) throw new Error('not-found');
+    await ownAbsence(event.absenceId, ctx);
+    if (!await canReadSource(ctx.actor, event.source.ref)) throw new Error('not-found');
+    return await undoEvent(p, payload.eventId, account);
   } catch (e) {
     if ((e as Error)?.message === 'not-found') throw new LocumFailure('not-found', 'Locum has no record of this catch any more.');
     throw e;
   }
 });
-
-registerCoverChecks();

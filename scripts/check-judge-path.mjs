@@ -1,58 +1,44 @@
-// The judge-path check: «does Locum pass» as a command.
-//   npm run check:judge                 all steps against the development install
-//   npm run check:judge -- --keep       skip the final sample removal
-//   npm run check:judge -- --expect-fail   for a LOCUM_FAULT run: exit 0 only if some step fails
-// Needs .locum-check.json in the repository root (gitignored): { "url": "<locum-check web trigger URL>",
-// "token": "<LOCUM_CHECK_TOKEN>", "as": "<accountId of the person the check acts as>" }.
-// The token travels in the `x-locum-check` header; `as` must be listed in LOCUM_CHECK_AS. The trigger answers
-// only in the development environment and is stripped from the production manifest.
-// Set it up once (PowerShell): forge variables set -e development --encrypt LOCUM_CHECK_TOKEN <token>;
-// forge variables set -e development LOCUM_CHECK_AS <accountId[,accountId]>; forge deploy -e development;
-// forge webtrigger create -f locum-check -s <site> -p Jira -e development (PowerShell).
+// Read-only smoke test for the Forge development install. Run with npm run check:judge.
+// The ignored .locum-check.json must specify url, token and a user account ID in as.
+// The same account must appear in the development variable LOCUM_CHECK_AS.
+// Never include the token or the web trigger URL in logs or a submission.
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const args = new Set(process.argv.slice(2));
 let cfg;
 try {
-  cfg = JSON.parse(readFileSync(path.join(root, '.locum-check.json'), 'utf8'));
+  cfg = JSON.parse(readFileSync(new URL('../.locum-check.json', import.meta.url), 'utf8'));
+  if (!['url','token','as'].every(k => typeof cfg[k] === 'string' && cfg[k].trim()) ||
+      new URL(cfg.url).protocol !== 'https:') throw new Error();
 } catch {
-  console.error('Missing .locum-check.json (url, token, as). See the header of this script.');
+  console.error('Configure .locum-check.json with the development HTTPS url, token and as.');
   process.exit(2);
 }
 
-const STEPS = ['ping', 'health', 'sample', 'mark-out', 'mention', 'hand-off', 'return', ...(args.has('--keep') ? [] : ['remove'])];
+const probes = {
+  ping: data => data.accountType === 'atlassian' && data.identityMatched === true,
+  desk: data => data.selfFirst === true && data.directory >= 1 && data.missingNames === 0 &&
+    [data.candidates, data.topics, data.withCover, data.history].every(v => Number.isInteger(v) && v >= 0) &&
+    data.withCover <= data.topics && typeof data.fallback === 'boolean',
+};
 
-async function run(step, extra = {}) {
+for (const [step, check] of Object.entries(probes)) {
   const u = new URL(cfg.url);
   u.searchParams.set('step', step);
   u.searchParams.set('as', cfg.as);
-  for (const [k, v] of Object.entries(extra)) u.searchParams.set(k, String(v));
   const started = Date.now();
-  const res = await fetch(u, { headers: { 'x-locum-check': cfg.token }, signal: AbortSignal.timeout(70000) });
-  if (!res.ok) return { status: 'failed', message: `HTTP ${res.status} ${(await res.text()).slice(0, 200)}`, ms: Date.now() - started };
-  const body = await res.json().catch(() => ({ status: 'failed', message: `HTTP ${res.status}` }));
-  return { ...body, ms: Date.now() - started };
-}
-
-let failed = 0;
-let pending = 0;
-for (const step of STEPS) {
-  let r = await run(step);
-  // The sample is generated on a queue: poll until ready (up to ~5 minutes).
-  for (let i = 0; step === 'sample' && r.status === 'ok' && r.waiting && i < 30; i++) {
-    await new Promise((x) => setTimeout(x, 10000));
-    r = await run(step);
+  try {
+    const res = await fetch(u, { headers: { 'x-locum-check': cfg.token }, redirect: 'error', signal: AbortSignal.timeout(70000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (data.step !== step || data.status !== 'ok' || !check(data)) throw new Error('unexpected response');
+    const summary = step === 'ping' ? 'verified identity' :
+      [data.directory+' people',data.withCover+'/'+data.topics+' topics covered', data.history+' activity records',
+       'Teamwork Graph '+data.teamworkGraph, 'Confluence '+data.confluence, 'fallback '+data.fallback].join(', ');
+    console.log('PASS', step, Date.now() - started, 'ms', summary);
+  } catch (e) {
+    const reason = /^HTTP \d+$/.test(e.message) ? e.message : 'Check the deployed version and development logs.';
+    console.error('FAIL', step, reason);
+    process.exitCode = 1;
+    break;
   }
-  const state = String(r.status === "ok" && r.pending ? "pending" : r.status);
-  if (state === 'failed') failed++;
-  if (state === 'pending') pending++;
-  const { status, step: _s, ms, ...rest } = r;
-  console.log(`${state.padEnd(8)} ${step.padEnd(9)} ${String(ms).padStart(6)} ms  ${JSON.stringify(rest)}`);
-  if (state === 'failed' && ['ping', 'sample'].includes(step)) break;
 }
-console.log(`\n${failed ? 'FAILED' : 'PASSED'}: ${failed} failed, ${pending} pending of ${STEPS.length} steps.`);
-if (args.has('--expect-fail')) process.exit(failed ? 0 : 1);
-process.exit(failed ? 1 : 0);

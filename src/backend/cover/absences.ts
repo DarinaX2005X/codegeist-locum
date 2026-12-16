@@ -1,10 +1,6 @@
-// Who is out today, for the trigger. Two sources feed it:
-//  - absences marked in Locum (`absence:<id>` records written by the absence feature);
-//  - approved «Request for Leave» requests on the site's HR service desk (read here, cached for a few minutes).
-// A Locum absence that was imported from a leave request wins over the raw request (same person, same days).
+// HR leave helps score availability. It does not authorize replies on someone's behalf.
 import type { Absence } from '../../shared/types';
 import { listByPrefix } from '../platform';
-import { readLeaveRequests } from './leave';
 
 export { DEFAULT_POLICY } from './policy';
 
@@ -15,7 +11,7 @@ export function isActiveOn(a: Pick<Absence, 'status' | 'from' | 'to'>, today: st
 }
 
 export async function locumAbsences(): Promise<Absence[]> {
-  const rows = await listByPrefix<Absence>('absence:', 500);
+  const rows = await listByPrefix<Absence>('absence:', Number.MAX_SAFE_INTEGER);
   return rows.map((r) => r.value).filter((a): a is Absence => !!a && typeof a === 'object' && !!(a as Absence).accountId && !!(a as Absence).from);
 }
 
@@ -31,6 +27,6 @@ export function mergeAbsences(locum: Absence[], leave: Absence[], today: string)
 }
 
 export async function activeAbsences(today: string): Promise<Absence[]> {
-  const [locum, leave] = await Promise.all([locumAbsences(), readLeaveRequests().catch(() => [] as Absence[])]);
-  return mergeAbsences(locum, leave, today);
+  const locum = await locumAbsences();
+  return mergeAbsences(locum.filter(a => !!a.coverMapVersion), [], today);
 }

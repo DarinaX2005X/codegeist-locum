@@ -124,7 +124,7 @@ class Builder {
       key: `${s.project ?? 'X'}-${Number(n) - 9000}`,
       title,
       excerpt: `${title}.`,
-      url: `https://one-atlas-unqf.atlassian.net/browse/${s.project}-${Number(n) - 9000}`,
+      url: `https://example.atlassian.net/browse/${s.project}-${Number(n) - 9000}`,
       projectKey: s.project,
       issueType: s.type ?? 'Task',
       components: s.components ?? [],
@@ -246,7 +246,7 @@ export function seedBundle(opts: FixtureOptions = {}): SignalBundle {
 
   return {
     builtAt: `${TODAY}T08:00:00.000Z`,
-    site: { cloudId: 'cloud-1', timeZone: 'Europe/Lisbon', baseUrl: 'https://one-atlas-unqf.atlassian.net' },
+    site: { cloudId: 'cloud-1', timeZone: 'Europe/Lisbon', baseUrl: 'https://example.atlassian.net' },
     subject: alana,
     period: PERIOD,
     people,

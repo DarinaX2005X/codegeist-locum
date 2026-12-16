@@ -1,6 +1,6 @@
 // The I/O of the signals builder: one function per source, each returning plain data or throwing.
 // Budgeting, fallbacks and notes are decided by the caller (build.ts).
-import { ari, confluenceApi, enc, jiraApi, twg, type Actor, type TwgResult } from '../platform';
+import { ari, confluenceApi, enc, jiraApi, mapLimit, twg, type Actor, type TwgResult } from '../platform';
 import type { ActivityItem, SignalHealth } from '../../shared/types';
 import { ISSUE_FIELDS, adfToText, decisionIsApproved, leaveDates, pageRef, toIso, type LeaveFound } from './normalize';
 
@@ -17,6 +17,11 @@ export const quote = (keys: string[]) => keys.map((k) => `"${k.replace(/"/g, '')
 export async function siteInfo(as: Actor): Promise<{ baseUrl: string }> {
   const r = await jiraApi.get(as, '/rest/api/3/serverInfo');
   return { baseUrl: String(r?.baseUrl || '') };
+}
+
+export async function allFields(as: Actor): Promise<any[]> {
+  const r = await jiraApi.get(as, '/rest/api/3/field');
+  return Array.isArray(r) ? r : [];
 }
 
 export async function myTimeZone(as: Actor): Promise<string | undefined> {
@@ -114,7 +119,7 @@ export async function twgSubject(as: Actor, subject: string): Promise<TwgSubject
   const teams = membersRes.map((r, i) => {
     keep(r);
     const members = r.edges.map((e: any) => e?.node?.accountId).filter(Boolean) as string[];
-    return { id: String(teamAris[i]).split('/').pop() || teamAris[i], members: [...new Set(members)].sort() };
+    return { id: String(teamAris[i]), members: [...new Set(members)].sort() };
   });
   const pageAris = content.edges.filter((e: any) => e?.node?.__typename === 'ConfluencePage').map((e: any) => e.node.id as string);
   return { calls, teams, pageAris };
@@ -129,32 +134,32 @@ export async function twgPageContributors(as: Actor, pageAri: string): Promise<{
 
 // ---------- JSM: approved «Request for Leave» ----------
 
-const LEAVE_TYPE = /^\s*request for leave\s*$/i;
-
-/** Finds the request type by its name on every service desk, reads its requests and keeps the approved ones with dates. */
+/**
+ * Reads «Request for Leave» requests by the request type's name (JQL on the Request Type field), then each
+ * request's form values for the dates. A request counts as approved when its approvals say so; when the
+ * request type has no approval step, a resolved request that was not declined counts.
+ * (On the demo site the service-desk request list answers empty for non-agents, so JQL is the way in.)
+ */
 export async function approvedLeaveRequests(as: Actor, window: { from: string; to: string }): Promise<{ found: LeaveFound[]; typeFound: boolean; skipped: number }> {
-  const desks = (await jiraApi.get(as, '/rest/servicedeskapi/servicedesk?limit=50'))?.values || [];
-  const types: { deskId: string; typeId: string }[] = [];
-  await Promise.all(desks.map(async (d: any) => {
-    const r = await jiraApi.raw(as, `/rest/servicedeskapi/servicedesk/${d.id}/requesttype?limit=100&searchQuery=${enc('Leave')}`);
-    for (const t of r.body?.values || []) if (LEAVE_TYPE.test(t.name)) types.push({ deskId: String(d.id), typeId: String(t.id) });
-  }));
+  const jql = '"Request Type" = "Request for Leave" ORDER BY created DESC';
+  const issues = await searchIssues(as, jql, 30);
   const found: LeaveFound[] = [];
   let skipped = 0;
-  for (const t of types) {
-    const r = await jiraApi.get(as, `/rest/servicedeskapi/request?serviceDeskId=${t.deskId}&requestTypeId=${t.typeId}&requestOwnership=ALL_REQUESTS&expand=requestFieldValues,status&limit=50`);
-    for (const req of r?.values || []) {
-      const dates = leaveDates(req.requestFieldValues || []);
-      const accountId = req.reporter?.accountId;
-      if (!dates.from || !dates.to || !accountId) { skipped++; continue; }
-      if (dates.to < window.from || dates.from > window.to) continue;
-      const approvals = (await jiraApi.raw(as, `/rest/servicedeskapi/request/${req.issueId}/approval`)).body?.values || [];
-      const approved = decisionIsApproved(approvals, req.currentStatus?.status || '');
-      found.push({
-        accountId, from: dates.from, to: dates.to, issueId: String(req.issueId), issueKey: req.issueKey, approved,
-        note: adfToText((req.requestFieldValues || []).find((f: any) => /reason|description|summary/i.test(f.label || ''))?.value).slice(0, 200) || undefined,
-      });
-    }
-  }
-  return { found: found.filter((f) => f.approved), typeFound: types.length > 0, skipped };
+  await mapLimit(issues, 6, async (issue) => {
+    const accountId = issue.fields?.reporter?.accountId;
+    const req = await jiraApi.raw(as, `/rest/servicedeskapi/request/${issue.id}?expand=requestFieldValues`);
+    const values = req.ok ? req.body?.requestFieldValues || [] : [];
+    const dates = leaveDates(values.concat(issue.fields?.duedate ? [{ label: 'Due date', value: issue.fields.duedate }] : []));
+    if (!dates.from || !dates.to || !accountId) { skipped++; return; }
+    if (dates.to < window.from || dates.from > window.to) return;
+    const approvals = (await jiraApi.raw(as, `/rest/servicedeskapi/request/${issue.id}/approval`)).body?.values || [];
+    const done = issue.fields?.status?.statusCategory?.key === 'done';
+    const declined = /declin|reject|cancel|won.t|отклон|отмен/i.test(`${issue.fields?.resolution?.name || ''} ${issue.fields?.status?.name || ''}`);
+    const approved = approvals.length ? decisionIsApproved(approvals, '') : decisionIsApproved([], issue.fields?.status?.name || '') || (done && !declined);
+    found.push({
+      accountId, from: dates.from, to: dates.to, issueId: String(issue.id), issueKey: issue.key, approved,
+      note: adfToText(issue.fields?.description).slice(0, 200) || undefined,
+    });
+  });
+  return { found: found.filter((f) => f.approved).sort((a, b) => a.issueId.localeCompare(b.issueId)), typeFound: issues.length > 0, skipped };
 }

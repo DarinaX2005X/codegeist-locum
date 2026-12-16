@@ -50,6 +50,7 @@ const iss = (id: number, assignee: string, over: any = {}) => ({
 function site() {
   state.jira = new Map<string, any>([
     ['/rest/api/3/serverInfo', { baseUrl: 'https://x.atlassian.net' }],
+    ['/rest/api/3/field', [{ id: 'customfield_10003', name: 'Approvers', schema: { type: 'array', custom: 'com.atlassian.jira.plugin.system.customfieldtypes:multiuserpicker' } }, { id: 'customfield_1', name: 'Other' }]],
     ['/rest/api/3/myself', { timeZone: 'Asia/Almaty' }],
     ['/rest/api/3/user/bulk', { values: [user('alana', 'Alana Grant'), user('mitch', 'Mitch Davis'), user('ada', 'Ada Isadora'), user('bot', 'Bot', { accountType: 'app' })] }],
     ['/rest/api/3/user/assignable/search', [user('alana', 'Alana Grant'), user('mitch', 'Mitch Davis'), user('ada', 'Ada Isadora'), user('bot', 'Bot', { accountType: 'app' })]],
@@ -57,28 +58,26 @@ function site() {
       const jql = decodeURIComponent(path.split('jql=')[1].split('&')[0]);
       if (jql.startsWith('assignee = "alana" AND statusCategory')) return { issues: [iss(1, 'alana', { duedate: '2026-12-20' }), iss(2, 'alana')] };
       if (jql.startsWith('assignee = "alana"')) return { issues: [iss(1, 'alana'), iss(3, 'alana', { status: { name: 'Done', statusCategory: { key: 'done' } }, resolutiondate: '2025-06-02T10:00:00.000+0000' })] };
+      if (jql.startsWith('"Request Type"')) return { issues: [{ id: '20001', key: 'HR-9', fields: { reporter: { accountId: 'ada' }, status: { name: 'Approved', statusCategory: { key: 'done' } } } }, { id: '20002', key: 'HR-10', fields: { reporter: { accountId: 'mitch' }, status: { name: 'Open', statusCategory: { key: 'new' } } } }] };
       if (jql.startsWith('reporter')) return { issues: [] };
+      if (jql.startsWith('cf[10003] = "alana" AND statusCategory')) return { issues: [{ ...iss(30, ''), fields: { ...iss(30, '').fields, assignee: null, reporter: { accountId: 'zed' }, project: { key: 'HR' }, customfield_10003: [{ accountId: 'alana' }, { accountId: 'ada' }] } }] };
+      if (jql.startsWith('cf[10003] = "alana"')) return { issues: [{ ...iss(31, ''), fields: { ...iss(31, '').fields, assignee: null, reporter: { accountId: 'zed' }, project: { key: 'HR' }, customfield_10003: [{ accountId: 'alana' }] } }] };
+      if (jql.startsWith('cf[10003]')) return { issues: [{ ...iss(32, ''), fields: { ...iss(32, '').fields, assignee: null, reporter: { accountId: 'zed' }, project: { key: 'HR' }, customfield_10003: [{ accountId: 'ada' }] } }] };
       if (jql.startsWith('project')) return { issues: [iss(1, 'alana'), iss(4, 'mitch'), iss(5, 'mitch'), iss(6, 'ada')] };
       if (jql.startsWith('assignee = "mitch" AND statusCategory')) return { issues: [iss(4, 'mitch', { duedate: '2026-12-21' })] };
       if (jql.startsWith('assignee = "mitch"')) return { issues: [iss(4, 'mitch'), iss(2, 'mitch')] };
       return { issues: [] };
     }],
-    ['/rest/servicedeskapi/servicedesk?', { values: [{ id: '4', projectKey: 'HR' }] }],
-    ['/rest/servicedeskapi/servicedesk/4/requesttype', { values: [{ id: '95', name: 'Request for Leave' }, { id: '96', name: 'Leave policy question' }] }],
     ['/rest/servicedeskapi/request/20001/approval', { values: [{ finalDecision: 'approved' }] }],
-    ['/rest/servicedeskapi/request?', {
-      values: [
-        { issueId: '20001', issueKey: 'HR-9', reporter: { accountId: 'ada' }, currentStatus: { status: 'Approved' }, requestFieldValues: [{ label: 'Start date', value: '2026-12-22' }, { label: 'End date', value: '2027-01-04' }] },
-        { issueId: '20002', issueKey: 'HR-10', reporter: { accountId: 'mitch' }, currentStatus: { status: 'Open' }, requestFieldValues: [{ label: 'Summary', value: 'no dates' }] },
-      ],
-    }],
+    ['/rest/servicedeskapi/request/20001?', { requestFieldValues: [{ label: 'Start date', value: '2026-12-22' }, { label: 'End date', value: '2027-01-04' }] }],
+    ['/rest/servicedeskapi/request/20002?', { requestFieldValues: [{ label: 'Summary', value: 'no dates' }] }],
   ]);
   state.conf = new Map<string, any>([
     ['/wiki/api/v2/spaces', { results: [] }],
     ['/wiki/rest/api/content/search', (path: string) => ({ results: path.includes('alana') || path.includes('mitch') ? [{ id: '900', space: { key: 'PAY' }, version: { when: '2025-05-01T00:00:00.000Z' } }] : [] })],
     ['/wiki/api/v2/pages/900/versions', { results: [{ authorId: 'alana' }, { authorId: 'mitch' }] }],
   ]);
-  state.absences = [{ id: 'abs_1', accountId: 'mitch', from: '2026-12-15', to: '2026-12-16', status: 'planned', source: 'locum', kind: 'leave' }];
+  state.absences = [{ id: 'abs_1', coverMapVersion: 1, accountId: 'mitch', from: '2026-12-15', to: '2026-12-16', status: 'planned', source: 'locum', kind: 'leave' }];
   state.delayMs = 0;
 }
 
@@ -92,7 +91,7 @@ describe('buildSignals on a fake site', () => {
     const b = await run();
     expect(b.subject).toBe('alana');
     expect(b.people.map((p) => p.displayName)).toEqual(['Alana Grant', 'Mitch Davis', 'Ada Isadora']);
-    expect(b.openWork.map((w) => w.key).sort()).toEqual(['PAY-1', 'PAY-2', 'PAY-4']);
+    expect(b.openWork.map((w) => w.key).sort()).toEqual(['PAY-1', 'PAY-2', 'PAY-30', 'PAY-4']);
     expect(b.openWork[0].due).toBe('2026-12-20');
     expect(b.assignable.PAY).toEqual(['ada', 'alana', 'mitch']);
     expect(b.site).toEqual({ cloudId: 'c1', timeZone: 'Asia/Almaty', baseUrl: 'https://x.atlassian.net' });
@@ -121,8 +120,23 @@ describe('buildSignals on a fake site', () => {
         : { state: 'empty', edges: [], hasNextPage: false };
     const b = await run();
     expect(b.health.teamworkGraph).toBe('ok');
-    expect(b.coWork.find((c) => c.b === 'ada')).toMatchObject({ items: ['manual:team:t1'], source: 'teamwork-graph' });
+    expect(b.coWork.find((c) => c.b === 'ada')).toMatchObject({ items: ['manual:team:ari:cloud:identity::team/t1'], source: 'teamwork-graph' });
     expect(b.people[1].accountId).toBe('ada'); // shared team ranks first
+  });
+
+  it('reads JSM approvals: approvers on open requests and approver activity with the service project', async () => {
+    const b = await run();
+    const w = b.openWork.find((x) => x.key === 'PAY-30');
+    expect(w?.approvers).toEqual(['ada', 'alana']);
+    expect(w?.projectKey).toBe('HR');
+    expect(b.activity.filter((a) => a.role === 'approver').map((a) => [a.actor, a.projectKey]).sort()).toEqual([['ada', 'HR'], ['ada', 'HR'], ['alana', 'HR'], ['alana', 'HR']].sort());
+  });
+
+  it('treats a Teamwork Graph «not implemented» error as unavailable, not empty', async () => {
+    state.twg = () => ({ state: 'error', error: 'OperationNotSupported: In evaluation not implemented yet', edges: [], hasNextPage: false });
+    const b = await run();
+    expect(b.health.teamworkGraph).toBe('unavailable');
+    expect(b.health.notes.join(' ')).toMatch(/Teamwork Graph did not answer/);
   });
 
   it('reports a missing Teamwork Graph grant in product words', async () => {

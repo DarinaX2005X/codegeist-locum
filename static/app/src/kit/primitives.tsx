@@ -2,7 +2,7 @@
 // fields, the segmented choice, notices, the stages of a real wait. Class names and data-state
 // values are the ones in design/components.css and design/screens.css.
 import React, { useRef, useState } from 'react';
-import { router } from '@forge/bridge';
+
 import { Icon, type IconName } from './icons';
 import type { BoxView, FactKind, PersonView } from './types';
 import { cx, flag, hueOf, initials, vars } from './util';
@@ -120,7 +120,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
 
 /** Opens a Jira or Confluence address from inside Locum: the host page navigates, a new tab for other sites. */
 export function openAddress(href: string, newTab = false) {
-  const go = newTab ? router.open(href) : router.navigate(href);
+  const go = import('@forge/bridge').then(({router})=>newTab ? router.open(href) : router.navigate(href));
   go.catch(() => window.open(href, '_blank', 'noopener'));
 }
 
