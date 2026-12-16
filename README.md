@@ -4,13 +4,19 @@
 
 <p align="center"><a href="#try-the-sample">Try the sample</a> · <a href="#use-your-jira">Use your Jira</a> · <a href="#routing">Routing</a> · <a href="#run-locally">Run locally</a> · <a href="#forge">Forge</a></p>
 
-![Sample team changing topics, from a payout to a refund and an agreement that must wait](docs/routes.webp)
+![Rehearse two requests, inspect the switchboard, hand off open issues and take work back](docs/routes.webp)
 
 <p align="center"><sub>Captured in Locum with the sample team</sub></p>
 
 [Watch three requests reach three different outcomes](docs/demo.mp4) · 71 s · [Devpost gallery](docs/gallery)
 
 On a Forge development installation without active or past cover, an authenticated external client called `who-covers_development` and `return-brief_development`. Both correctly reported no records for the caller. The three routes in the film use a separate fictional rehearsal. A read-only site check also found possible cover for five of six topics using 73 activity records.
+
+### Production walkthrough
+
+Preview a single day, choose a different stand-in just for that day and copy the coverage note. Preview workload by keyboard or drag an issue to a portrait. In a live Rovo chat, **My cover** correctly found no confirmed Payments cover for the test account.
+
+Install on a Jira Cloud test site with a site administrator. Connect Confluence on the same site if needed. Use synthetic data for evaluation. [Data handling and support](https://github.com/DarinaX2005X/forge-app-support/blob/main/Locum.md)
 
 ## Try the sample
 
