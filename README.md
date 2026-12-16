@@ -8,7 +8,9 @@
 
 <p align="center"><sub>Captured in Locum with the sample team</sub></p>
 
-[Watch three requests reach three different outcomes](docs/demo.mp4) · MP4, 61 seconds, local sample with simulated integrations.
+[Watch three requests reach three different outcomes](docs/demo.mp4) · 71 s · [Devpost gallery](docs/gallery)
+
+On a Forge development installation without active or past cover, an authenticated external client called `who-covers_development` and `return-brief_development`. Both correctly reported no records for the caller. The three routes in the film use a separate fictional rehearsal. A read-only site check also found possible cover for five of six topics using 73 activity records.
 
 ## Try the sample
 
