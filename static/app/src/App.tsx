@@ -29,6 +29,7 @@ import { backOnDate, replyText } from '../../../src/backend/cover/text';
 import { Portrait } from './Portrait';
 import logo from '@design/brand/locum-forest.svg';
 import { Handoff, Returns } from './Transfers';
+import { Circuit, Sheet } from './Circuit';
 import './desk.css';
 
 const embedded = window.parent !== window;
@@ -82,6 +83,8 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
     components: string[];
     labels: string[];
   }>();
+  const [sheet, showSheet] = useState<'cover' | 'request' | 'map' | 'reset' | 'stop'>();
+  const close = () => showSheet(undefined);
   const [settings, configure] = useState(false);
   const [stamp, flash] = useState(0);
   const [lastKey, mark] = useState('');
@@ -101,7 +104,12 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
     [error, fail] = useState('');
   const lock = useRef(false);
   const reviewBox = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (saving) reviewBox.current?.scrollIntoView({ block: 'nearest' }); }, [saving]);
+  useEffect(() => {
+    if (saving) {
+      reviewBox.current?.scrollIntoView({ block: 'nearest' });
+      reviewBox.current?.focus({ preventScroll: true });
+    }
+  }, [saving]);
   useEffect(() => {
     if (base?.people)
       setPeople((prev) => [...new Map([...prev, ...base.people!].map((p) => [p.accountId, p])).values()]);
@@ -120,8 +128,7 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
           : initial.fallback,
       }
     : undefined;
-  const selected =
-    map?.topics.find((t) => t.ref === topic) ?? (topic === 'other' ? undefined : map?.topics[0]);
+  const selected = map?.topics.find((t) => t.ref === topic) ?? (topic === 'other' ? undefined : map?.topics[0]);
   const when = day >= from && day <= to ? day : from;
   const match = map && (issue ? routeItem(map, issue, when) : arrival(map, selected?.ref || 'other', when));
   const text =
@@ -130,10 +137,11 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
     (demo ? questions[selected?.name || ''] : undefined) ??
     'Could you review this before the deadline?';
   const changeTopic = (ref: TopicRef) => {
+    if (issue && ref === topic) return;
     pick(ref);
     setIssue(undefined);
     setKey('');
-    setCustom(undefined);
+    mark('');
   };
   const setCover = (c: Change) =>
     change((list) => [...list.filter((v) => v.topic !== c.topic || v.from !== c.from), c]);
@@ -171,6 +179,8 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
   async function open(a: Absence) {
     setIssue(undefined);
     setKey('');
+    view(undefined);
+    filter('All');
     configure(false);
     setEdit(false);
     review(false);
@@ -291,14 +301,15 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
       eventAt: now,
       latencyMs: 0,
       trigger: assign ? 'assigned' : 'mentioned-comment',
-      source: { ref, threadRef: ref, url: '', title: 'OPS-' + id + ' · ' + text, excerpt: match.topicName },
+      source: { ref, threadRef: ref, url: '', title: text, excerpt: match.topicName },
       cover: match.cover,
       topic: match.topic,
       result: routed ? 'routed' : 'replied',
-      actions: [{ kind: 'reply', status: 'ok' }],
+      actions: [{ kind: 'reply', status: 'ok', after: reply }],
     };
     if (routed) ev.actions.push({ kind: assign ? 'assign' : 'watch', status: 'ok' });
     log([ev, ...events]);
+    filter('All');
     mark([match.topic, match.cover, text, assign, pass, when].join('/'));
     const item = {
       ...sample(from, to).openWork[0],
@@ -332,10 +343,7 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
   }
   const show = (n: number) => {
     review(false);
-    if (n !== 0 && edit) {
-      change([]);
-      setEdit(false);
-    }
+    configure(false);
     go(n);
     fail('');
     window.scrollTo(0, 0);
@@ -455,12 +463,24 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
   const canEdit = !ended && (!isLive || edit);
   const testIssue = () =>
     void wait('Reading issue details…', async () => {
-      const item = await call('issue.preview', { key: issueKey });
+      const item = await call('issue.preview', { key: issueKey.trim() });
+      mark('');
       setIssue(item);
       pick(resolveTopic(item, map!.topics));
     });
   const dates = (
     <div className="datebox">
+      <div className="period">
+        <div className="recipient">
+          <Icon name="out" size={20} />
+          Away
+        </div>
+        <span aria-hidden="true" className="period-wire" />
+        <div className="recipient" aria-live="polite">
+          <Icon name="back" size={20} />
+          {valid ? 'Back on ' + dayLabel(backOnDate(to)) : 'Check dates'}
+        </div>
+      </div>
       <div className="config">
         <label>
           First day out
@@ -524,203 +544,313 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
         <p role="alert">Choose an end date on or after the first day, within a year.</p>
       ) : (
         <small>
-          Inclusive dates in UTC.{' '}
+          Dates include both days in UTC.{' '}
           {pass
-            ? 'New assignments move to your stand-in. Mentions add them as a watcher.'
+            ? 'Assignments move to your stand-in. Mentions add a watcher.'
             : 'A reply mentions the stand-in. Ownership stays unchanged.'}{' '}
-          Approval rights stay with the approver.
+          Approval rights stay unchanged.
         </small>
       )}
     </div>
   );
-  const recipients = map && match && me && (
-    <div className="patch" style={{ '--lanes': dayRoutes.length } as React.CSSProperties}>
-      <article className="request">
-        <div className="line">
-          <span className="stub">
-            <Icon name="arrived" />
-            Incoming
-          </span>
-          <small>{demo ? 'OPS-' + (900 + events.length) : issue?.key || 'Preview'}</small>
-        </div>
-        <div className="kind">
-          {[true, false].map((x) => (
-            <button key={String(x)} aria-pressed={x === assign} onClick={() => asAssignment(x)}>
-              <Icon name={x ? 'together' : 'mention'} />
-              {x ? 'Assignment' : 'Mention'}
-            </button>
-          ))}
-        </div>
+  const route = dayRoutes.find((a) => a.topic === match?.topic);
+  const reply =
+    match && me
+      ? replyText({
+          absentName: me.displayName,
+          backOn: dayLabel(backOnDate(to)),
+          topicName: match.topic === 'other' ? issue?.projectKey || 'other work' : match.topicName,
+          did: !match.cover
+            ? match.held
+              ? 'held'
+              : 'gap'
+            : !pass || match.topic.startsWith('space:') || match.topic.startsWith('approvals:')
+              ? 'notified'
+              : assign
+                ? 'assigned'
+                : 'watching',
+          item: assign ? 'issue' : 'mention',
+          cover: match.cover ? { accountId: match.cover, name: name(match.cover) } : undefined,
+        })
+      : '';
+  const hasArrived = !!(
+    match &&
+    stamp &&
+    lastKey === [match.topic, match.cover, text, assign, pass, when].join('/')
+  );
+  const outcomeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (hasArrived)
+      outcomeRef.current?.scrollIntoView({
+        block: 'nearest',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      });
+  }, [stamp]);
+  const routeKey = [match?.topic, match?.cover, stamp, assign, when, pass, issue?.key].join('/');
+  const recipients = map && route && me && (
+    <Circuit
+      routes={dayRoutes}
+      route={route}
+      name={name(route.cover)}
+      stamp={routeKey}
+      arrived={hasArrived}
+      editable={canEdit}
+      choose={changeTopic}
+      inspect={() => showSheet('cover')}
+    >
+      <div className="line">
         <div className="recipient">
-          <Portrait id={me.accountId} name={me.displayName} size={46} />
+          <Portrait id={me.accountId} name={me.displayName} size={48} />
           <div>
-            <small>Addressed to</small>
             <b>{me.displayName}</b>
+            <small>Out of office</small>
           </div>
         </div>
-        {demo ? (
-          <textarea
-            aria-label="Request text"
-            maxLength={180}
-            value={text}
-            onChange={(e) => setCustom(e.target.value)}
-            rows={3}
-          />
-        ) : (
-          <>
-            <div className="lookup">
-              <input
-                aria-label="Jira issue key"
-                placeholder="Jira key, e.g. FIN-3"
-                value={issueKey}
-                onChange={(e) => {
-                  setKey(e.target.value);
-                  setIssue(undefined);
-                }}
-              />
-              <Button disabled={!issueKey.trim() || !!loading} onClick={testIssue}>
-                Load
-              </Button>
-            </div>
-            {issue && <b>{issue.title}</b>}
-          </>
-        )}
-        <label>
-          Topic
-          <select
-            aria-label="Test topic"
-            value={match.topic}
-            onChange={(e) => changeTopic(e.target.value as TopicRef)}
-          >
-            {map.topics.map((t) => (
-              <option key={t.ref} value={t.ref}>
-                {t.name}
-              </option>
-            ))}
-            <option value="other">Other work</option>
-          </select>
-        </label>
-        <label>
-          Arrival date
-          <input
-            aria-label="Test day"
-            type="date"
-            value={when}
-            min={from}
-            max={to}
-            onChange={(e) => at(e.target.value)}
-          />
-        </label>
-        {demo && !ended ? (
-          <Button wide icon="routed" variant="primary" disabled={!text.trim()} onClick={send}>
-            Simulate arrival
-          </Button>
-        ) : (
-          <small>Preview only. Jira permissions still apply.</small>
-        )}
-      </article>
-      <div className="wires" aria-hidden>
-        {dayRoutes.map((a, i) => {
-          const selected = a.topic === match.topic;
-          const y = (100 * (i + 0.5)) / dayRoutes.length;
-          const d = 'M0 50 C 52 50, 44 ' + y + ', 100 ' + y;
-          return (
-            <svg
-              key={a.topic + String(selected) + String(stamp) + String(assign) + a.cover}
-              className={selected ? 'lit' : ''}
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
-            >
-              <path d={d} vectorEffect="non-scaling-stroke" fill="none" />
-              {selected && <path d={d} vectorEffect="non-scaling-stroke" fill="none" className="moving" />}
-            </svg>
-          );
-        })}
+        <button className="edit-note" onClick={() => showSheet('request')} aria-label="Edit request">
+          <Icon name="approve" size={20} />
+        </button>
       </div>
-      <div className="lanes">
-        {dayRoutes.map((a) => {
-          const lit = a.topic === match.topic;
-          const choices =
-            a.topic === 'other'
-              ? eligible.map((p) => p.accountId)
-              : [
-                  ...new Set(
-                    [
-                      a.cover,
-                      initial?.assignments.find((z) => z.topic === a.topic && z.from <= when && z.to >= when)
-                        ?.cover,
-                      ...a.runnersUp.filter((r) => !r.excluded).map((r) => r.accountId),
-                    ].filter((v): v is string => !!v),
-                  ),
-                ];
-          return (
-            <div key={a.topic} className={'lane ' + (lit ? 'lit ' : '') + (a.cover ? '' : 'held')}>
-              <button aria-pressed={lit} onClick={() => changeTopic(a.topic)} className="node">
-                <span className="socket" />
+      {demo || issue ? (
+        <button className="question" onClick={() => showSheet('request')} key={route.topic}>
+          {text || 'Write a request'}
+        </button>
+      ) : (
+        <form
+          className="lookup"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (issueKey.trim()) testIssue();
+          }}
+        >
+          <label>
+            Preview a Jira issue
+            <input
+              aria-label="Jira issue key"
+              placeholder="e.g. FIN-3"
+              value={issueKey}
+              disabled={!!loading}
+              onChange={(e) => setKey(e.target.value)}
+            />
+          </label>
+          <button type="submit" disabled={!issueKey.trim() || !!loading}>
+            Load
+          </button>
+        </form>
+      )}
+      <div className="kind">
+        {[true, false].map((x) => (
+          <button key={String(x)} aria-pressed={x === assign} onClick={() => asAssignment(x)}>
+            <Icon name={x ? 'together' : 'mention'} />
+            {x ? 'Assignment' : 'Mention'}
+          </button>
+        ))}
+      </div>
+      {demo && !ended && (
+        <Button wide variant="primary" disabled={!text.trim()} onClick={send}>
+          {hasArrived ? 'Send another test' : 'Send test request'}
+        </Button>
+      )}
+      {!demo && (
+        <small>
+          {issue?.key || 'Preview only'} on {dayLabel(when)}
+        </small>
+      )}
+    </Circuit>
+  );
+  const summary = map && (
+    <div className="coverage">
+      {[...map.assignments, ...dayRoutes.filter((a) => a.topic === 'other')].map((a) => (
+        <div className="line" key={a.topic + a.from}>
+          <div>
+            {sheet === 'map' ? (
+              <button
+                className="choose-topic"
+                onClick={() => {
+                  changeTopic(a.topic);
+                  at(a.from);
+                  close();
+                }}
+              >
                 {a.topicName}
               </button>
-              <span className="link" aria-hidden>
-                <Icon name="routed" size={20} />
-              </span>
-              <div
-                className="target"
-                data-arrival={
-                  !!(
-                    lit &&
-                    stamp &&
-                    lastKey === [match.topic, match.cover, text, assign, pass, when].join('/')
-                  )
-                }
-                key={stamp}
-              >
-                <div className="face">
-                  {a.cover ? (
-                    <Portrait id={a.cover} name={name(a.cover)} size={58} />
-                  ) : (
-                    <span className="pause">
-                      <Icon name="ramp" size={20} />
-                    </span>
-                  )}
-                </div>
-                <div className="who">
-                  <button onClick={() => changeTopic(a.topic)}>{name(a.cover)}</button>
-                  <small>
-                    {a.topic === 'other'
-                      ? 'If no topic matches'
-                      : a.cover
-                        ? a.evidence[0]?.phrase || 'Your choice'
-                        : a.changedByUser
-                          ? 'Held by you'
-                          : a.evidence[0]?.phrase || 'No stand-in available'}
-                  </small>
-                </div>
-                {canEdit && (
-                  <label className="pen" title={'Change cover for ' + a.topicName}>
-                    <Icon name="chevron" size={20} />
-                    <select
-                      aria-label={'Cover for ' + a.topicName}
-                      disabled={!!loading}
-                      value={a.cover || ''}
-                      onChange={(e) => {
-                        changeTopic(a.topic);
-                        setCover({ topic: a.topic, from: a.from, to: a.to, cover: e.target.value || null });
+            ) : (
+              <b>{a.topicName}</b>
+            )}
+            {(a.from !== from || a.to !== to) && <small>{rangeLabel(a.from, a.to)}</small>}
+          </div>
+          <span className="recipient">
+            {a.cover && <Portrait id={a.cover} name={name(a.cover)} size={36} />}
+            {name(a.cover)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+  const modals = sheet && (
+    <Sheet
+      close={close}
+      title={
+        {
+          request: 'Test request',
+          cover: route?.topicName || 'Stand-in',
+          map: 'All routes',
+          reset: 'Reset the sample?',
+          stop: active ? 'Stop live routing?' : 'Discard this draft?',
+        }[sheet]
+      }
+    >
+      {sheet === 'cover' && route && (
+        <>
+          <div className="recipient">
+            {route.cover ? (
+              <Portrait id={route.cover} name={name(route.cover)} size={64} />
+            ) : (
+              <Icon name="ramp" size={20} />
+            )}
+            <div>
+              <b>{name(route.cover)}</b>
+              <small>{rangeLabel(route.from, route.to)}</small>
+            </div>
+          </div>
+          <p>{route.text || (route.cover ? 'You chose this stand-in.' : 'This work stays with you.')}</p>
+          {canEdit && (
+            <div className="alternatives">
+              {(route.topic === 'other'
+                ? eligible.map((p) => p.accountId)
+                : route.runnersUp.filter((c) => !c.excluded).map((c) => c.accountId)
+              )
+                .filter((id) => id !== route.cover)
+                .concat(route.cover ? [''] : [])
+                .map((id) => {
+                  const c = route.runnersUp.find((r) => r.accountId === id);
+                  return (
+                    <button
+                      key={id}
+                      onClick={() => {
+                        setCover({ topic: route.topic, from: route.from, to: route.to, cover: id || null });
+                        mark('');
+                        close();
                       }}
                     >
-                      {choices.map((id) => (
-                        <option key={id} value={id}>
-                          {name(id)}
-                        </option>
-                      ))}
-                      <option value="">Wait for me</option>
-                    </select>
-                  </label>
-                )}
-              </div>
+                      {id ? <Portrait id={id} name={name(id)} size={42} /> : <Icon name="ramp" size={20} />}
+                      <span>
+                        {name(id)}
+                        {c?.evidence[0] && <small>{c.evidence[0].phrase}</small>}
+                      </span>
+                    </button>
+                  );
+                })}
             </div>
-          );
-        })}
-      </div>
-    </div>
+          )}
+          {route.runnersUp.some((c) => c.excluded) && (
+            <details>
+              <summary>Unavailable</summary>
+              {route.runnersUp
+                .filter((c) => c.excluded)
+                .map((c) => (
+                  <p key={c.accountId}>
+                    {name(c.accountId)} ({c.excluded?.detail})
+                  </p>
+                ))}
+            </details>
+          )}
+        </>
+      )}
+      {sheet === 'request' && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            at(String(data.get('day')));
+            if (demo) setCustom(String(data.get('request')).trim());
+            mark('');
+            close();
+          }}
+        >
+          {demo && (
+            <label>
+              Request text
+              <textarea defaultValue={text} name="request" maxLength={180} rows={4} required />
+            </label>
+          )}
+          <label>
+            Arrival date
+            <input
+              aria-label="Test day"
+              type="date"
+              name="day"
+              defaultValue={when}
+              min={from}
+              max={to}
+              required
+            />
+          </label>
+          <button className="confirm" type="submit">
+            {demo ? 'Use request' : 'Use date'}
+          </button>
+          {!demo && issue && (
+            <Button
+              type="button"
+              onClick={() => {
+                setIssue(undefined);
+                setKey('');
+                close();
+              }}
+            >
+              Change issue
+            </Button>
+          )}
+        </form>
+      )}
+      {sheet === 'map' && map && (
+        <>
+          {summary}
+          <details>
+            <summary>How picks work</summary>
+            <p>
+              Locum checks recent work, shared projects and deadlines. Work only you know can wait for your
+              return.
+            </p>
+            <p>
+              {map.health.historyItems}{' '}
+              {demo
+                ? 'sample records. No messages leave this page.'
+                : 'records. Teamwork Graph ' +
+                  map.health.teamworkGraph +
+                  '. Confluence ' +
+                  map.health.confluence +
+                  '.'}
+            </p>
+            {map.health.notes.map((t) => (
+              <p key={t}>{t}</p>
+            ))}
+          </details>
+        </>
+      )}
+      {sheet === 'reset' && <p>Your test requests and sample changes will be cleared.</p>}
+      {sheet === 'stop' && (
+        <p>
+          {active
+            ? 'New requests will stop routing. Review existing assignments on My return.'
+            : 'Your saved dates and choices will be removed.'}
+        </p>
+      )}
+      {(sheet === 'reset' || sheet === 'stop') && (
+        <div className="line">
+          <Button onClick={close}>Cancel</Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              close();
+              if (sheet === 'reset') reset(true);
+              else leave();
+            }}
+          >
+            {sheet === 'reset' ? 'Reset sample' : active ? 'Stop routing' : 'Discard draft'}
+          </Button>
+        </div>
+      )}
+    </Sheet>
   );
   const allEvents = events.filter(
     (e) =>
@@ -731,42 +861,23 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
           ? e.trigger.includes('mention')
           : e.trigger === 'assigned'),
   );
+  const actionName = (e: CoverEvent) => {
+    if (e.result === 'failed') return 'Needs review';
+    if (e.result === 'undone') return 'Undone';
+    if (e.result === 'skipped') return 'Skipped';
+    if (e.actions.some((a) => a.kind === 'assign' && a.status === 'ok')) return 'Assigned to';
+    if (e.actions.some((a) => a.kind === 'watch' && a.status === 'ok')) return 'Watching';
+    return e.cover ? 'Reply only' : 'With you';
+  };
   const detail = allEvents.find((e) => e.id === selectedEvent) ?? allEvents[0];
-  const result = match && me && (
-    <div className="outcome" key={stamp + String(match.topic) + match.cover + assign} aria-live="polite">
-      <div className="seal">
-        <Icon name={match.cover ? 'ask' : 'held'} size={20} />
-      </div>
+  const result = route && (hasArrived || !demo) && (
+    <div className="outcome" ref={outcomeRef} key={routeKey} role="status">
+      <Icon name="ask" size={20} />
       <div>
-        <b>
-          {demo && stamp && lastKey === [match.topic, match.cover, text, assign, pass, when].join('/')
-            ? 'Simulated reply'
-            : 'Reply preview'}
-        </b>
-        <div>
-          {replyText({
-            absentName: me.displayName,
-            backOn: dayLabel(backOnDate(to)),
-            topicName: match.topic === 'other' ? issue?.projectKey || 'other work' : match.topicName,
-            did: !match.cover
-              ? match.held
-                ? 'held'
-                : 'gap'
-              : !pass || match.topic.startsWith('space:') || match.topic.startsWith('approvals:')
-                ? 'notified'
-                : assign
-                  ? 'assigned'
-                  : 'watching',
-            item: assign ? 'issue' : 'mention',
-            cover: match.cover ? { accountId: match.cover, name: name(match.cover) } : undefined,
-          })}
-        </div>
+        <b>{demo ? 'Test reply' : 'Reply preview'}</b>
+        <p>{reply}</p>
       </div>
-      {events.length > 0 && (
-        <Button icon="arrived" onClick={() => show(2)}>
-          View arrivals ({events.length})
-        </Button>
-      )}
+      {demo && <Button onClick={() => show(2)}>View arrivals</Button>}
     </div>
   );
   return (
@@ -798,108 +909,114 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
               {demo ? 'Use my Jira' : 'Try sample'} <Icon name="routed" />
             </button>
           )}
-          {me && (
-            <div className="recipient">
-              <Portrait id={me.accountId} name={me.displayName} size={38} />
-              <div>
-                <b>{me.displayName}</b>
-                <small>{demo ? 'Sample team' : 'My Jira'}</small>
-              </div>
-            </div>
+          {!demo && (
+            <Button
+              compact
+              icon="ask"
+              onClick={() =>
+                void wait('Opening Rovo…', async () => {
+                  if ((await askLocum('Who covers my work today?')) !== 'opened')
+                    throw Error('Rovo is unavailable. Check your cover map here.');
+                })
+              }
+            >
+              Ask Locum
+            </Button>
+          )}
+          {demo && <span>Sample team</span>}
+          {demo && (
+            <button
+              className="reset"
+              aria-label="Reset"
+              title="Reset sample"
+              disabled={!!loading}
+              onClick={() =>
+                stamp || changes.length || plan || custom || ended ? showSheet('reset') : reset(true)
+              }
+            >
+              <Icon name="retry" size={20} />
+            </button>
           )}
         </div>
       </aside>
       <main>
-        <div className="top line">
-          <div className="line intro">
-            <b>{demo ? 'Sample team' : 'My Jira'}</b>
-            <span>
-              {demo
-                ? 'Practice without changing Jira'
-                : active
-                  ? from > today()
-                    ? 'Cover scheduled'
-                    : 'Live cover confirmed'
-                  : ended
-                    ? 'Cover ended'
-                    : 'Set up personal cover'}
-            </span>
+        {modals}
+        {!demo && (
+          <div className="top line">
+            <div className="line intro">
+              <b>{me?.displayName || 'My Jira'}</b>
+              <span>
+                {edit && changes.length
+                  ? 'Unsaved edits'
+                  : active
+                    ? from > today()
+                      ? 'Cover scheduled'
+                      : 'Live cover confirmed'
+                    : ended
+                      ? 'Cover ended'
+                      : 'Private draft'}
+              </span>
+            </div>
+            <div className="line">
+              {!demo && history.some((a) => a.id !== abs?.id) && (
+                <select
+                  aria-label="Saved absences"
+                  value={abs?.id || ''}
+                  disabled={!!loading}
+                  onChange={(e) => {
+                    const a = history.find((h) => h.id === e.target.value);
+                    if (a) void wait('Opening…', () => open(a));
+                  }}
+                >
+                  <option value="">Saved absences</option>
+                  {history.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {rangeLabel(a.from, a.to)} · {a.status}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {!demo && ended && (
+                <Button compact onClick={() => reset(false)}>
+                  Current desk
+                </Button>
+              )}
+            </div>
           </div>
-          <div className="line">
-            {demo ? (
-              <Button variant="quiet" compact icon="retry" disabled={!!loading} onClick={() => reset(true)}>
-                Reset
-              </Button>
-            ) : (
-              <Button
-                compact
-                icon="ask"
-                onClick={() =>
-                  void wait('Opening Rovo…', async () => {
-                    if ((await askLocum('Who covers my work today?')) !== 'opened')
-                      throw Error('Rovo is unavailable. Your cover map is available here.');
-                  })
-                }
-              >
-                Ask Locum
-              </Button>
-            )}
-            {!demo && history.length > 0 && (
-              <select
-                aria-label="Saved absences"
-                value={abs?.id || ''}
-                disabled={!!loading}
-                onChange={(e) => {
-                  const a = history.find((h) => h.id === e.target.value);
-                  if (a) void wait('Opening…', () => open(a));
-                }}
-              >
-                <option value="">Saved absences</option>
-                {history.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {rangeLabel(a.from, a.to)} · {a.status}
-                  </option>
-                ))}
-              </select>
-            )}
-            {!demo && ended && (
-              <Button compact onClick={() => reset(false)}>
-                Current desk
-              </Button>
-            )}
-          </div>
-        </div>
+        )}
         <div className="desk-title line">
           <div>
             <h1>
-              {['Who covers for you?', 'Hand off open issues', 'Switchboard', 'While you were out'][tab]}
-            </h1>
-            <p>
               {
                 [
-                  ended
-                    ? 'This absence has ended. Your saved decisions are read-only.'
-                    : map
-                      ? 'Pick a topic to follow the request. Use the arrow beside a name to change who gets it.'
-                      : 'Find stand-ins by topic using your recent work and team history.',
-                  'Choose the issues to move. Each handoff adds a comment in Jira.',
-                  demo
-                    ? 'Review the requests you tried and where they went.'
-                    : 'New assignments and mentions appear here. Refreshes every 10 seconds while active.',
-                  'Take back only the open issues still assigned to your stand-ins.',
+                  map ? 'Who covers for you?' : 'When are you away?',
+                  'Hand off open issues',
+                  'Switchboard',
+                  'While you were out',
                 ][tab]
               }
-            </p>
+            </h1>
           </div>
           {me && tab === 0 && map && (
-            <Button icon="due" aria-expanded={settings} onClick={() => configure(!settings)}>
-              {rangeLabel(from, to)}
-              <Icon name="chevron" />
-            </Button>
+            <div className="line map-actions">
+              <Button icon="due" aria-expanded={settings} onClick={() => configure(!settings)}>
+                {rangeLabel(from, to)}
+                <Icon name="chevron" />
+              </Button>{' '}
+              {!demo &&
+                !ended &&
+                (isLive && !edit ? (
+                  <Button onClick={() => setEdit(true)}>Edit stand-ins</Button>
+                ) : (
+                  <Button variant="primary" onClick={() => review(true)} disabled={!!loading || saving}>
+                    Review live cover
+                  </Button>
+                ))}
+            </div>
           )}
           {tab === 2 && (
             <Button icon={demo ? 'back' : 'retry'} onClick={() => show(demo ? 0 : 2)}>
-              {demo ? 'Try another request' : 'Refresh'}
+              {demo ? 'Back to map' : 'Refresh'}
             </Button>
           )}
         </div>
@@ -922,80 +1039,41 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
         {me && tab === 0 && (
           <>
             {(settings || !map) && dates}
-            {!map && !demo && (
-              <div className="firstlook">
-                <div className="samplefaces">
-                  {crew.slice(1).map((p) => (
-                    <Portrait key={p.accountId} id={p.accountId} name={p.displayName} size={72} />
-                  ))}
-                </div>
-                <div>
-                  <h2>Check your routes before switching on</h2>
-                  <p>
-                    Try a Jira issue key, compare stand-ins and see the proposed reply. Your draft stays
-                    private. Existing issues move only when you hand them off.
-                  </p>
-                </div>
-              </div>
-            )}
             {map && (
               <>
-                <div className="console">
+                <div className="console" data-site={!demo}>
                   {recipients}
                   {result}
                 </div>
                 <div className="line commands">
                   <div className="tools">
+                    <button onClick={() => showSheet('map')}>
+                      <Icon name="similar" />
+                      All routes{dayRoutes.length > 4 ? ' (' + dayRoutes.length + ')' : ''}
+                    </button>
                     <button onClick={() => configure(!settings)}>
                       <Icon name="due" />
                       {pass ? 'Reply and pass on' : 'Reply only'}
                     </button>
-                    <details>
-                      <summary>How picks work</summary>
-                      <p>
-                        Locum matches Jira components, labels and projects or Confluence spaces. It weighs
-                        related work, shared history and due dates. When only you know the context, the
-                        request can wait for you.
-                      </p>
-                      <p>
-                        {map.health.historyItems} {demo ? 'sample ' : ''}activity records.{' '}
-                        {demo
-                          ? 'No messages leave this page.'
-                          : 'Teamwork Graph · ' +
-                            map.health.teamworkGraph +
-                            '. Confluence · ' +
-                            map.health.confluence +
-                            '.'}
-                      </p>
-                      {map.health.notes.map((t) => (
-                        <p key={t}>{t}</p>
-                      ))}
-                      {map.assignments.map((a) => (
-                        <p key={a.topic + a.from}>
-                          <b>
-                            {a.topicName} · {rangeLabel(a.from, a.to)}
-                          </b>
-                          <br />
-                          {name(a.cover)} · {a.text || 'Your choice'}
-                        </p>
-                      ))}
-                    </details>
                   </div>
                   <div className="line">
+                    {isLive && edit && (
+                      <Button
+                        variant="quiet"
+                        onClick={() => {
+                          change([]);
+                          setEdit(false);
+                          review(false);
+                        }}
+                      >
+                        Cancel edits
+                      </Button>
+                    )}
                     {canEdit && changes.length > 0 && (
                       <Button variant="quiet" onClick={() => change([])}>
                         Restore picks
                       </Button>
                     )}
-                    {!demo &&
-                      !ended &&
-                      (isLive && !edit ? (
-                        <Button onClick={() => setEdit(true)}>Edit stand-ins</Button>
-                      ) : (
-                        <Button variant="primary" onClick={() => review(true)} disabled={!!loading || saving}>
-                          Review live cover
-                        </Button>
-                      ))}
                     {demo && !ended && (
                       <Button icon="similar" onClick={() => show(1)}>
                         Review open issues
@@ -1004,8 +1082,9 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
                   </div>
                 </div>
                 {saving && (
-                  <div ref={reviewBox} className="plain">
+                  <div ref={reviewBox} tabIndex={-1} className="plain">
                     <b>Switch on for {rangeLabel(from, to)} UTC?</b>
+                    {summary}
                     <p>
                       Locum can post replies in Jira and Confluence during these dates.{' '}
                       {pass
@@ -1027,13 +1106,15 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
         )}
         {tab === 2 && (
           <section>
-            <div className="filters">
-              {['All', 'Assignments', 'Mentions', 'Needs review'].map((x) => (
-                <button key={x} onClick={() => filter(x)} aria-pressed={scope === x}>
-                  {x}
-                </button>
-              ))}
-            </div>
+            {events.length > 0 && (
+              <div className="filters">
+                {['All', 'Assignments', 'Mentions', 'Needs review'].map((x) => (
+                  <button key={x} onClick={() => filter(x)} aria-pressed={scope === x}>
+                    {x}
+                  </button>
+                ))}
+              </div>
+            )}
             {detail ? (
               <div className="feed">
                 <div>
@@ -1042,16 +1123,23 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
                       className="message"
                       key={e.id}
                       aria-pressed={e.id === detail.id}
-                      onClick={() => view(e.id)}
+                      onClick={() => {
+                        view(e.id);
+                        if (window.matchMedia('(max-width: 760px)').matches)
+                          requestAnimationFrame(() =>
+                            document.querySelector('.memo')?.scrollIntoView({ block: 'nearest' }),
+                          );
+                      }}
                     >
-                      <Portrait
-                        id={e.cover || me.accountId}
-                        name={name(e.cover) || me.displayName}
-                        size={46}
-                      />
+                      <Portrait id={e.cover || me.accountId} name={name(e.cover) || me.displayName} size={46} />
                       <div>
                         <small>
-                          {catchLabel(e.trigger)} · {name(e.cover)}
+                          {e.result === 'failed'
+                            ? 'Needs review'
+                            : e.result === 'undone'
+                              ? 'Undone'
+                              : catchLabel(e.trigger)}{' '}
+                          · {name(e.cover)}
                         </small>
                         <strong>{e.source.title}</strong>
                       </div>
@@ -1059,25 +1147,32 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
                     </button>
                   ))}
                 </div>
-                <article className="memo">
+                <article className="memo" key={detail.id}>
                   <small>
-                    {new Date(detail.receivedAt).toLocaleString('en-GB')} · {detail.result}
+                    {new Date(detail.receivedAt).toLocaleString('en-GB', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
                   </small>
                   <h2>{detail.source.title}</h2>
-                  <div className="recipient">
-                    <Portrait
-                      id={detail.cover || me.accountId}
-                      name={name(detail.cover) || me.displayName}
-                      size={58}
-                    />
+                  <div className="receipt">
+                    <Portrait id={me.accountId} name={me.displayName} size={42} />
+                    <span className="trace" aria-hidden>
+                      <Icon name="routed" size={20} />
+                    </span>
+                    {detail.cover ? (
+                      <Portrait id={detail.cover} name={name(detail.cover)} size={64} />
+                    ) : (
+                      <Icon name="ramp" size={20} />
+                    )}
                     <div>
-                      <small>
-                        {detail.source.excerpt && demo ? detail.source.excerpt : catchLabel(detail.trigger)}
-                      </small>
-                      <b>{name(detail.cover)}</b>
+                      <small>{actionName(detail)}</small>
+                      <b>{detail.cover ? name(detail.cover) : me.displayName}</b>
                     </div>
                   </div>
-                  <div className="proof">
+                  {detail.error && <p role="alert">{detail.error}</p>}
+                  <details className="proof" open={detail.result === 'failed'}>
+                    <summary>Thread details</summary>
                     {detail.actions.map((a, i) => (
                       <p key={i}>
                         <Icon name={a.status === 'ok' ? 'check' : 'ramp'} />
@@ -1089,16 +1184,15 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
                             'add-approver': 'Approver',
                           }[a.kind]
                         }{' '}
-                        · {a.status === 'ok' ? 'Done' : a.status} {a.detail}
+                        {a.status === 'ok' ? 'confirmed' : a.status} {a.detail}
                       </p>
                     ))}
-                    {detail.error}
                     {detail.actions
                       .filter((a) => a.kind === 'reply' && a.status === 'ok' && typeof a.after === 'string')
-                      .map((a) => (
-                        <blockquote key="posted">{a.after}</blockquote>
+                      .map((a, i) => (
+                        <blockquote key={i}>{a.after}</blockquote>
                       ))}
-                  </div>
+                  </details>
                   {!demo && (
                     <div className="line">
                       <Button compact icon="external" onClick={() => openInJira(detail.source.url)}>
@@ -1130,7 +1224,7 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
                 {events.length
                   ? 'No arrivals match this filter.'
                   : demo
-                    ? 'Try a request on the cover map to see who receives it.'
+                    ? 'Send a test request to see it here.'
                     : 'Ask a colleague to mention you on a test issue during your absence. Locum replies once per thread.'}
               </div>
             )}
@@ -1175,7 +1269,7 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
         )}
         {abs && !ended && tab !== 3 && (
           <div className="actions line">
-            <Button disabled={!!loading} variant="quiet" onClick={leave}>
+            <Button disabled={!!loading} variant="quiet" onClick={() => showSheet('stop')}>
               {active ? 'Stop live routing' : 'Discard draft'}
             </Button>
           </div>

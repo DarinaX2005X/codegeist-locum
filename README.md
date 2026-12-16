@@ -1,29 +1,31 @@
 ![Locum routes the next Jira request by topic](docs/locum.svg)
 
-<p align="center">Anna is away. Ben knows vendor payouts, Maya handles refunds, and only Anna knows what the partner agreed to. Locum lets Anna test those routes before she leaves, answers Jira requests as they arrive, then gives her a choice about which open issues to take back.</p>
+<p align="center">Locum routes Jira requests while you’re away. A payout can go to Ben, a refund to Maya, and a negotiation only you know can wait. Test a request before switching on your cover. When you return, choose which issues to take back after Locum checks who owns them now.</p>
 
 <p align="center"><a href="#try-the-sample">Try the sample</a> · <a href="#use-your-jira">Use your Jira</a> · <a href="#routing">Routing</a> · <a href="#run-locally">Run locally</a> · <a href="#forge">Forge</a></p>
 
 ![Sample team changing topics, from a payout to a refund and an agreement that must wait](docs/routes.webp)
 
+<p align="center"><sub>Captured in Locum with the sample team</sub></p>
+
 ## Try the sample
 
-Open **Apps → Locum** in Jira, or use the [local preview](#run-locally). The sample runs in memory. It uses fictional activity with the same topic and handoff engines as a real desk. Reset or reload to clear it.
+Open **Apps → Locum** in Jira or [run locally](#run-locally). The fictional team uses the same routing and handoff engines as Jira. The sample stays in this tab until you reset or reload.
 
-1. Choose **Simulate arrival**. Ben receives the sample assignment. Change **Refunds** to a **Mention** and simulate again. Maya becomes a watcher. The issue owner remains in place.
-2. Select **Partnerships**. The request waits for Anna because only she worked on the linked history. Change the stand-in using the arrow beside a name and watch the reply change. Topic and date control routing. The editable message supplies the text of the simulated request.
-3. Open **Switchboard**. Select an arrival to inspect what happened. **Needs review** groups held and failed requests.
-4. In **Open issues**, change a receiver or clear a checkbox. The workload chart changes immediately. Choose **Simulate handoff**. If several issues moved, one is marked complete in this example so you can compare the return rules.
-5. Choose **End sample cover**. Keep an issue with its stand-in, take the rest back and export the current list as CSV.
+1. Pick **Send test request**. Ben gets the payout assignment. Switch to **Refunds**, choose **Mention** and send a second test. Maya becomes a watcher. Anna keeps the issue.
+2. Select **Partnerships**. The negotiation waits for Anna. Open **Change stand-in** to see why and choose someone else. Edit the request or its arrival date with the pencil. The topic and date determine the route.
+3. Open **Switchboard** and choose a request. **Thread details** reveals the reply and the actions taken.
+4. In **Open issues**, choose another person or clear a checkbox. The chart updates with the workload. **Details** explains each pick. Select **Simulate handoff**. When several issues move, the sample marks one complete so you can compare the return rules.
+5. Select **End sample cover**. Clear one checkbox to leave that issue with its new owner, take the others back and export the current list as CSV.
 
-<p align="center"><img src="docs/live.png" width="49%" alt="Two arrivals go to different people"><img src="docs/return.png" width="49%" alt="Completed work and a mention are excluded from take-back"><br><sub>Sample arrivals and the return decision</sub></p>
+<p align="center"><img src="docs/live.png" width="32%" alt="Maya watches a refund request"><img src="docs/tasks.png" width="32%" alt="Review open issues and compare workloads"><img src="docs/return.png" width="32%" alt="Completed work and a mention are excluded from take-back"><br><sub>Incoming requests, handoff and selective return in the sample team</sub></p>
 
 ## Use your Jira
 
 Use a test site with at least two consenting teammates, an issue both can see, Jira assignment rights and permission to manage watchers. The installer needs site access to grant the requested scopes. Confluence is optional.
 
-* **Use my Jira → Find my stand-ins** saves your own draft. Select inclusive UTC dates. If the site has little history, choose a colleague for **Other work**. Check the available evidence under **How picks work**.
-* **Load** a real issue key to preview how its components, labels and project route on the chosen day. The preview neither posts a comment nor checks all future write permissions.
+* **Use my Jira → Find my stand-ins** saves your own draft. Select inclusive UTC dates. If the site has little history, choose a colleague for **Other work**. Select any portrait or initials to inspect the recommendation. **All routes** shows each topic and its dates, including topics beyond the four on the map.
+* Enter a real issue key and select **Load** to preview how its components, labels and project route on the chosen day. This preview is read-only. Jira checks write permissions when a request arrives.
 * **Review live cover → Confirm live cover** activates your choices for those dates. This affects incoming work across the connected site. In **Reply only**, the thread can mention a stand-in. In **Reply and pass on**, new Jira assignments can move, and mentions can add watchers. Neither mode delegates approval rights.
 * Have a colleague mention you on the test issue during the active period. Inspect the Jira thread and **Switchboard**. The feed refreshes every ten seconds while open. Forge event delivery is asynchronous. Use **Undo actions** on a routed event if needed. Removing a reply cannot recall notifications already sent.
 * **Open issues** handles existing work separately. Review every selection. The queue checks the assignee, updates Jira and reads it back. A verified transfer can still show a warning if the note failed. A failed write stays visible. A retry is available only for retryable errors.
@@ -41,13 +43,13 @@ Use a test site with at least two consenting teammates, an issue both can see, J
 
 The [React app](static/app/src) and [issue panel](static/panel/src) call Forge resolvers. The [engine](src/shared/engine) is shared by the preview and [event handlers](src/backend/cover). Forge KVS holds personal absence records, proposed and confirmed maps, activity and transfer records. [Transfer jobs](src/backend/handoff) use Forge Async Events and serialize work by actor. Plan drafts expire after 48 hours. Return selections expire after 30 minutes. Handoffs use up to 100 open assigned issues per batch.
 
-Jira and optional Confluence provide source data. Teamwork Graph supplies collaboration signals when available. Missing access, limited history or a partial response can narrow the candidate pool. Consult **How picks work** before relying on a recommendation. Automatic changes depend on the configured permissions at the time of the event.
+Jira and optional Confluence provide source data. Teamwork Graph supplies collaboration signals when available. Missing access, limited history or a partial response can narrow the candidate pool. Consult **All routes → How picks work** before relying on a recommendation. Automatic changes depend on the configured permissions at the time of the event.
 
 **Ask Locum** opens the Rovo agent when enabled. Its two read-only actions, `who-covers` and `return-brief`, also appear in the Forge MCP module. They use the signed-in caller’s desk. The brief includes at most 25 rows. External clients require administrator enablement and their own authorization. Changes take place inside Locum.
 
 ## Run locally
 
-Use Node.js 22, npm 10 and a current browser. Run from this directory.
+Use Node.js 22, npm 10 and a current browser. The commands below use PowerShell on Windows. Run from this directory.
 
 ```powershell
 npm ci
@@ -80,4 +82,4 @@ Connect Confluence on the same site to test page and comment mentions. Check `fo
 
 Normal use requires no app-specific environment variables. The optional development probe uses an encrypted random `LOCUM_CHECK_TOKEN` and an allowlist of account IDs in `LOCUM_CHECK_AS` set via Forge variables. Redeploy after setting them, create the `locum-check` development web trigger and save its HTTPS URL, token and authorized account ID locally as `url`, `token` and `as` in the ignored `.locum-check.json`. Keep this file private. The trigger rejects missing authorization and non-development environments. It does not test live mutation, Rovo chat or external clients.
 
-The sample portraits and logo are original SVGs. Archivo is bundled under the [SIL Open Font License](design/fonts/OFL-Archivo.txt). The sample capture can be refreshed with `python scripts/readme-media.py` while the local preview is running, using Playwright Chromium and FFmpeg.
+The [sample cover map](docs/map.png) shows the payout route. The sample portraits and logo are original SVGs. Archivo is bundled under the [SIL Open Font License](design/fonts/OFL-Archivo.txt). The sample capture can be refreshed with `python scripts/readme-media.py` while the local preview is running, using Python with Playwright Chromium and FFmpeg on PATH.

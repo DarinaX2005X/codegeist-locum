@@ -18,7 +18,6 @@ function exportLog(rows: string[][]) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-
 type Common = { demo: boolean; name: (id?: string | null) => string; loading: string };
 type Outgoing = Common & {
   plan: HandoffPlan;
@@ -117,9 +116,7 @@ export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker
     return (
       <div className="tr-empty">
         <Icon name="arrived" size={20} />
-        <strong>
-          {incomplete ? 'Jira could not confirm your open issues' : 'No open issues to hand off'}
-        </strong>
+        <strong>{incomplete ? 'Jira could not confirm your open issues' : 'No open issues to hand off'}</strong>
         <span>
           {incomplete ? 'Refresh your desk to check again.' : 'New assignments still follow your cover map.'}
         </span>
@@ -194,23 +191,19 @@ export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker
                     {item.due && (
                       <span>
                         <Icon name="due" />
-                        Due {dayLabel(item.due)}
+                        {dayLabel(item.due)}
                       </span>
                     )}
                   </div>
                   <h3 title={item.title}>{item.title}</h3>
-                  {item.excerpt && (
-                    <div className="tr-excerpt" title={item.excerpt}>
-                      {item.excerpt}
-                    </div>
-                  )}
                   <details className="tr-reason">
                     <summary>
-                      <Icon name={match ? 'similar' : 'held'} />
-                      <span>{reason}</span>
+                      <span>Details</span>
                       <Icon name="chevron" />
                     </summary>
                     <div className="tr-facts">
+                      {item.excerpt && <p>{item.excerpt}</p>}
+                      <p>{reason}</p>
                       {reasons.slice(!picked && to ? 0 : 1).map((e, i) => (
                         <p key={i}>{sentence(e.phrase)}</p>
                       ))}
@@ -237,6 +230,11 @@ export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker
                   </details>
                 </div>
                 <div className="tr-destination">
+                  {match && (
+                    <span className="route-tail" aria-hidden>
+                      <Icon name="routed" size={20} />
+                    </span>
+                  )}
                   {picker(
                     'Assign ' + title,
                     to,
@@ -288,16 +286,18 @@ export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker
                     <div className="tr-total">
                       <strong>{who}</strong>
                       <span>
-                        {existing} <b>+{added}</b>
+                        {existing > 0 && existing} {added > 0 && <b>+{added}</b>}
                       </span>
                     </div>
                     <div className="tr-bar" aria-hidden="true">
                       <i style={{ transform: 'scaleX(' + l.items.length / peak + ')' }} />
                       <i style={{ transform: 'scaleX(' + existing / peak + ')' }} />
                     </div>
-                    <div className="tr-due">
-                      {l.dueThisWeek} due this week {heavy.has(l.accountId) && <b>Heavy load</b>}
-                    </div>
+                    {(chosen || heavy.has(l.accountId)) && (
+                      <div className="tr-due">
+                        {l.dueThisWeek} due this week {heavy.has(l.accountId) && <b>Heavy load</b>}
+                      </div>
+                    )}
                   </div>
                   {chosen && (
                     <span className="tr-selection">
@@ -319,9 +319,12 @@ export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker
                 <Icon name="check" /> Handed off
               </strong>
             ) : (
-              <Button wide variant="primary" disabled={frozen || !selected.length} onClick={apply}>
-                {demo ? 'Simulate handoff' : 'Hand off'} ({selected.length})
-              </Button>
+              <>
+                {!demo && <p>Each handoff adds a Jira comment.</p>}
+                <Button wide variant="primary" disabled={frozen || !selected.length} onClick={apply}>
+                  {demo ? 'Simulate handoff' : 'Hand off'} ({selected.length})
+                </Button>
+              </>
             )}
           </div>
         </aside>
@@ -348,13 +351,7 @@ export function Returns({ demo, rows, setRows, name, loading, ended, leave, give
   const exportIssues = () =>
     exportLog([
       ['Issue', 'Title', 'Current owner', 'Status', 'Source'],
-      ...rows.map((r) => [
-        r.item.key || r.ref,
-        r.item.title,
-        owner(r.item.owner),
-        r.item.status || '',
-        r.via,
-      ]),
+      ...rows.map((r) => [r.item.key || r.ref, r.item.title, owner(r.item.owner), r.item.status || '', r.via]),
     ]);
   return (
     <section className="tr-shell" aria-label="Return brief">
@@ -365,12 +362,7 @@ export function Returns({ demo, rows, setRows, name, loading, ended, leave, give
               const n = key === 'all' ? rows.length : rows.filter((r) => r.proposal === key).length;
               return (
                 n > 0 && (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={active === key}
-                    onClick={() => setFilter(key)}
-                  >
+                  <button key={key} type="button" aria-pressed={active === key} onClick={() => setFilter(key)}>
                     {label} <b>{n}</b>
                   </button>
                 )
@@ -386,7 +378,6 @@ export function Returns({ demo, rows, setRows, name, loading, ended, leave, give
         <div className="tr-empty">
           <Icon name="arrived" size={20} />
           <strong>{loading ? 'Checking your issues' : 'No issues to return'}</strong>
-          {!loading && <span>Review arrivals in the switchboard.</span>}
         </div>
       )}
       <div className="tr-returns">
@@ -415,7 +406,6 @@ export function Returns({ demo, rows, setRows, name, loading, ended, leave, give
               <div className="tr-copy">
                 <div className="tr-meta">
                   <IssueKey item={item} demo={demo} />
-                  <span>{r.via === 'live' ? 'Live arrival' : 'Handed off'}</span>
                 </div>
                 <h3 title={item.title}>{item.title}</h3>
               </div>
@@ -423,7 +413,7 @@ export function Returns({ demo, rows, setRows, name, loading, ended, leave, give
                 {item.owner && <Portrait id={item.owner} name={owner(item.owner)} size={34} />}
                 <div>
                   <strong>{owner(item.owner)}</strong>
-                  <span>{item.status}</span>
+                  {mine && item.status === 'Back with you' && <span>{item.status}</span>}
                 </div>
               </div>
               <strong className="tr-state">
@@ -434,7 +424,9 @@ export function Returns({ demo, rows, setRows, name, loading, ended, leave, give
                       ? 'Take back'
                       : 'Keep with cover'
                     : mine
-                      ? 'With you'
+                      ? item.status === 'Back with you'
+                        ? ''
+                        : 'With you'
                       : 'Stays in place'}
               </strong>
             </article>
@@ -446,7 +438,7 @@ export function Returns({ demo, rows, setRows, name, loading, ended, leave, give
           <strong>{ended ? 'Cover ended' : 'Cover in progress'}</strong>
           {all.length > 0 && (
             <span>
-              {chosen.length} of {all.length} available issues selected
+              {chosen.length} of {all.length} selected
             </span>
           )}
         </div>
@@ -465,4 +457,3 @@ export function Returns({ demo, rows, setRows, name, loading, ended, leave, give
     </section>
   );
 }
-

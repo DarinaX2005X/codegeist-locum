@@ -26,14 +26,12 @@ export function Panel() {
                   : 'Handed off'}
           </h3>
           <div>
-            Current assignee В· <b>{note.owner}</b>
+            Assigned to <b>{note.owner}</b>
           </div>
-          <small>Scheduled cover through {note.until} UTC</small>
+          <small>Cover through {note.until} UTC</small>
         </>
       ) : (
-        <p>
-          {error || (note === undefined ? 'Checking handoffвЂ¦' : 'No Locum handoff note on this issue.')}
-        </p>
+        <p>{error || (note === undefined ? 'Checking handoff…' : 'No handoff recorded.')}</p>
       )}
     </div>
   );

@@ -1,26 +1,45 @@
-"""Capture the isolated rehearsal only. Run while the local server is listening on port 5347."""
+"""Capture only Locum's isolated local sample on port 5347."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from subprocess import run
 from playwright.sync_api import sync_playwright
 
 docs = Path(__file__).resolve().parents[1] / "docs"
+viewport = {"width": 1440, "height": 900}
 with TemporaryDirectory() as tmp, sync_playwright() as pw:
     browser = pw.chromium.launch()
-    page = browser.new_page(viewport={"width": 1440, "height": 900}, record_video_dir=tmp,
-                            record_video_size={"width": 1440, "height": 900})
+    page = browser.new_page(viewport=viewport, record_video_dir=tmp, record_video_size=viewport)
     page.goto("http://127.0.0.1:5347/")
-    page.get_by_role("button", name="Simulate arrival").wait_for()
+    page.get_by_role("button", name="Send test request").wait_for()
     page.evaluate("document.fonts.ready")
-    page.wait_for_timeout(1450)
-    for label in ["Simulate arrival", "Refunds", "Mention", "Simulate arrival", "Partnerships", "Simulate arrival", "Switchboard"]:
-        page.get_by_role("button", name=label, exact=(label != 'Switchboard')).click()
-        page.wait_for_timeout(1100 if label != "Mention" else 650)
-    page.wait_for_timeout(500)
+
+    def click(label):
+        page.get_by_role("button", name=label, exact=True).click()
+
+    def capture(name):
+        page.mouse.move(2, 2)
+        page.wait_for_timeout(450)
+        page.screenshot(path=docs / (name + ".png"), animations="disabled")
+
+    page.wait_for_timeout(1500)
+    capture("map")
+    for label in ["Send test request", "Refunds", "Mention", "Send test request", "Partnerships", "Payments"]:
+        click(label)
+        page.wait_for_timeout(1750 if label.startswith("Send") else 1250)
     video = page.video
     page.close()
-    browser.close()
-    run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", "1", "-i", str(video.path()),
-         "-vf", "fps=12,scale=840:-1:flags=lanczos", "-c:v", "libwebp_anim", "-loop", "0", "-quality", "80",
+    run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", "1.5", "-i", str(video.path()),
+         "-vf", "fps=14,scale=900:-1:flags=lanczos", "-c:v", "libwebp_anim", "-loop", "0", "-quality", "80",
          "-compression_level", "5", str(docs / "routes.webp")], check=True)
 
+    page = browser.new_page(viewport=viewport, reduced_motion="reduce")
+    page.goto("http://127.0.0.1:5347/")
+    for label in ["Send test request", "Refunds", "Mention", "Send test request", "View arrivals"]:
+        click(label)
+    capture("live")
+    click("Open issues")
+    capture("tasks")
+    click("Simulate handoff (4)")
+    click("End sample cover")
+    capture("return")
+    browser.close()

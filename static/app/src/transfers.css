@@ -593,3 +593,118 @@
     transition: none !important;
   }
 }
+.tr-list .tr-slip {
+  align-items: center;
+  padding: 8px 16px 8px 6px;
+  column-gap: 10px;
+}
+.tr-list .tr-destination {
+  display: flex;
+  gap: 14px;
+  justify-content: flex-end;
+  align-items: center;
+}
+.tr-list .pick {
+  max-width: 205px;
+}
+.tr-list .tr-meta {
+  gap: 12px;
+}
+.tr-list .tr-copy {
+  position: relative;
+}
+.tr-list .tr-copy h3 {
+  font-weight: 600;
+  font-size: 18px;
+  white-space: normal;
+  line-height: 1.25;
+}
+.tr-list .tr-slip .tr-meta {
+  padding-right: 72px;
+  min-height: 24px;
+}
+.tr-list .tr-slip .tr-tick {
+  margin: 0;
+}
+.tr-list .tr-reason summary {
+  position: absolute;
+  top: -10px;
+  right: 0;
+  min-height: 44px;
+  padding: 0;
+}
+.tr-list .tr-reason .tr-facts {
+  padding-bottom: 8px;
+}
+.tr-shell .tr-total {
+  font-size: 17px;
+}
+.tr-shell .tr-person {
+  grid-template-columns: 46px minmax(0, 1fr);
+}
+.tr-person .portrait {
+  width: 46px;
+  height: 46px;
+}
+.tr-person .tr-bar {
+  margin: 8px 0 0;
+}
+.tr-person .tr-due {
+  margin-top: 6px;
+}
+.tr-load .tr-foot p {
+  margin-bottom: 10px;
+}
+.tr-returns .tr-slip {
+  padding-block: 10px;
+}
+.tr-current strong {
+  white-space: normal;
+}
+.tr-returns .tr-current {
+  font-size: 16px;
+}
+.tr-returns .tr-current .portrait {
+  width: 38px;
+  height: 38px;
+}
+.tr-returns .tr-copy h3 {
+  font-size: 18px;
+  white-space: normal;
+  font-weight: 610;
+}
+.tr-shell .tr-summary .lc-btn,
+.tr-shell .tr-foot .lc-btn {
+  min-height: 50px;
+  font-size: 16px;
+}
+@container (min-width:680px) {
+  .tr-list .tr-slip {
+    grid-template-columns: 44px minmax(0, 1fr) clamp(210px, 24cqi, 288px);
+    min-height: 94px;
+  }
+}
+@container (max-width:680px) {
+  .tr-list .tr-destination .route-tail {
+    display: none;
+  }
+  .tr-list .tr-destination .pick {
+    max-width: none;
+  }
+}
+@container (max-width:570px) {
+  .tr-list .tr-slip {
+    padding-bottom: 14px;
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+  .tr-list .tr-slip .tr-tick {
+    align-self: start;
+  }
+  .tr-list .tr-slip .tr-copy h3,
+  .tr-returns .tr-copy h3 {
+    font-size: 17px;
+  }
+  .tr-returns .tr-state {
+    margin-left: 47px;
+  }
+}
