@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { HandoffPlan, ReturnRow, TransferRun, WorkItem } from '@shared/types';
 import { dayLabel, rebalance, sentence } from '@shared/engine';
 import { Button, Icon } from './kit';
+import { Choice } from './Choice';
 import { Portrait } from './Portrait';
 import { openInJira } from './bridge/api';
 
@@ -24,13 +25,6 @@ type Outgoing = Common & {
   planFor: (plan: HandoffPlan) => void;
   run?: TransferRun;
   apply: () => void;
-  picker: (
-    label: string,
-    id: string | null,
-    change: (id: string | null) => void,
-    ids?: string[],
-    disabled?: boolean,
-  ) => React.ReactNode;
 };
 type Incoming = Common & {
   myId?: string;
@@ -100,23 +94,34 @@ function Progress({ run }: { run: TransferRun }) {
   );
 }
 
-export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker }: Outgoing) {
+export function Handoff({ demo, plan, planFor, name, loading, run, apply }: Outgoing) {
   const [focus, setFocus] = useState('');
+  const [carried, carry] = useState<WorkItem['ref']>();
+  const [preview, projected] = useState<{ rowId: WorkItem['ref']; to: string | null }>();
   const work = rebalance(plan);
+  const moving = work.rows.find((r) => r.rowId === carried);
+  const release = () => {
+    carry(undefined);
+    projected(undefined);
+  };
+  const projectedWork = preview ? rebalance(plan, [{ ...preview, selected: !!preview.to }]) : work;
   const selected = work.rows.filter((r) => r.decision.selected && r.decision.to);
   const readonly = !!run || plan.status !== 'draft';
   const frozen = readonly || !!loading;
   const adjust = (rowId: WorkItem['ref'], to: string | null, selected: boolean) =>
     planFor({ ...plan, rows: rebalance(plan, [{ rowId, to, selected }]).rows });
-  const loads = Object.values(work.loads);
+  const loads = Object.values(projectedWork.loads);
   const peak = Math.max(1, ...loads.map((l) => l.items.length));
-  const heavy = new Set(work.warnings.filter((w) => w.kind === 'heavy').map((w) => w.accountId));
+  const heavy = new Set(projectedWork.warnings.filter((w) => w.kind === 'heavy').map((w) => w.accountId));
+  const changed = work.rows.some((r) => r.decision.changedByUser || r.decision.selected !== !!r.proposal.to);
   const incomplete = !demo && plan.health.notes.some((n) => n.startsWith('Open Jira work'));
   if (!work.rows.length)
     return (
       <div className="tr-empty">
         <Icon name="arrived" size={20} />
-        <strong>{incomplete ? 'Jira could not confirm your open issues' : 'No open issues to hand off'}</strong>
+        <strong>
+          {incomplete ? 'Jira could not confirm your open issues' : 'No open issues to hand off'}
+        </strong>
         <span>
           {incomplete ? 'Refresh your desk to check again.' : 'New assignments still follow your cover map.'}
         </span>
@@ -130,7 +135,8 @@ export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker
             <strong aria-live="polite">
               {selected.length} of {work.rows.length} selected
             </strong>
-            {!readonly && (
+            {!readonly && !changed && <small className="tr-hint">Drag an issue to a stand-in</small>}
+            {!readonly && changed && (
               <button
                 type="button"
                 className="tr-text"
@@ -178,6 +184,14 @@ export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker
                 key={rowId}
                 data-selected={!!match}
                 data-match={!!focus && match === focus}
+                draggable={!frozen && row.candidates.some((c) => !c.excluded)}
+                data-moving={rowId === carried}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('application/x-locum-row', rowId);
+                  carry(rowId);
+                }}
+                onDragEnd={release}
               >
                 <Tick
                   checked={!!match}
@@ -195,10 +209,9 @@ export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker
                       </span>
                     )}
                   </div>
-                  <h3 title={item.title}>{item.title}</h3>
                   <details className="tr-reason">
-                    <summary>
-                      <span>Details</span>
+                    <summary aria-label={'Details for ' + title}>
+                      <span>{item.title}</span>
                       <Icon name="chevron" />
                     </summary>
                     <div className="tr-facts">
@@ -235,13 +248,35 @@ export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker
                       <Icon name="routed" size={20} />
                     </span>
                   )}
-                  {picker(
-                    'Assign ' + title,
-                    to,
-                    (id) => adjust(rowId, id, !!id),
-                    row.candidates.filter((c) => !c.excluded).map((c) => c.accountId),
-                    frozen,
-                  )}
+                  <Choice
+                    label={'Assign ' + title}
+                    value={to || ''}
+                    disabled={frozen}
+                    people
+                    options={[
+                      ...row.candidates.map((c) => {
+                        const current = work.loads[c.accountId]?.items.length ?? 0;
+                        const after = current + (match === c.accountId ? 0 : 1);
+                        const similar = c.evidence.find((e) => e.kind === 'similar-work')?.value;
+                        return {
+                          id: c.accountId,
+                          name: name(c.accountId),
+                          disabled: !!c.excluded,
+                          detail:
+                            c.excluded?.detail ||
+                            [
+                              typeof similar === 'number' ? similar + ' similar' : '',
+                              after + ' open after handoff',
+                            ]
+                              .filter(Boolean)
+                              .join(' · '),
+                        };
+                      }),
+                      { id: '', name: 'Wait for me', detail: 'Keep this issue with you' },
+                    ]}
+                    change={(id) => adjust(rowId, id || null, !!id)}
+                    preview={(o) => projected(o ? { rowId, to: o.id || null } : undefined)}
+                  />
                 </div>
               </article>
             );
@@ -249,7 +284,11 @@ export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker
         </div>
         <aside className="tr-load">
           <div className="tr-load-head">
-            <h2>After handoff</h2>
+            <h2>
+              {preview
+                ? 'If you choose ' + (preview.to ? name(preview.to).split(' ')[0] : 'to wait')
+                : 'After handoff'}
+            </h2>
             <div className="tr-legend">
               <span>Open issues</span>
               <span>From you</span>
@@ -262,12 +301,34 @@ export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker
               const existing = l.items.length - added;
               const chosen = focus === l.accountId;
               const who = name(l.accountId);
+              const allowed = moving?.candidates.some((c) => !c.excluded && c.accountId === l.accountId);
+              const assigned = projectedWork.rows.filter(
+                (r) => r.decision.selected && r.decision.to === l.accountId,
+              );
               return (
                 <button
                   key={l.accountId}
                   className="tr-person"
                   type="button"
                   aria-pressed={chosen}
+                  data-preview={preview?.to === l.accountId}
+                  data-accepts={allowed}
+                  onDragOver={(e) => {
+                    if (!moving || !allowed || frozen) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (preview?.to !== l.accountId) projected({ rowId: moving.rowId, to: l.accountId });
+                  }}
+                  onDragLeave={(e) => {
+                    if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))
+                      projected(undefined);
+                  }}
+                  onDrop={(e) => {
+                    if (!moving || !allowed || frozen) return;
+                    e.preventDefault();
+                    adjust(moving.rowId, l.accountId, true);
+                    release();
+                  }}
                   aria-label={
                     'Highlight issues for ' +
                     who +
@@ -286,12 +347,23 @@ export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker
                     <div className="tr-total">
                       <strong>{who}</strong>
                       <span>
-                        {existing > 0 && existing} {added > 0 && <b>+{added}</b>}
+                        {existing > 0 || !added ? existing : ''} {added > 0 && <b>+{added}</b>}
                       </span>
                     </div>
                     <div className="tr-bar" aria-hidden="true">
                       <i style={{ transform: 'scaleX(' + l.items.length / peak + ')' }} />
                       <i style={{ transform: 'scaleX(' + existing / peak + ')' }} />
+                    </div>
+                    <div className="tr-queue" aria-hidden>
+                      {assigned.slice(0, 3).map((r) => (
+                        <span key={r.rowId} data-projected={r.rowId === preview?.rowId}>
+                          {r.item.key || r.item.title}
+                        </span>
+                      ))}
+                      {assigned.length > 3 && <small>+{assigned.length - 3}</small>}
+                      {!assigned.length && (
+                        <small>{moving ? (allowed ? 'Drop here' : 'Unavailable') : 'None from you'}</small>
+                      )}
                     </div>
                     {(chosen || heavy.has(l.accountId)) && (
                       <div className="tr-due">
@@ -299,12 +371,12 @@ export function Handoff({ demo, plan, planFor, name, loading, run, apply, picker
                       </div>
                     )}
                   </div>
-                  {chosen && (
+                  {chosen && assigned.length > 3 && (
                     <span className="tr-selection">
-                      {selected
-                        .filter((r) => r.decision.to === l.accountId)
+                      {assigned
+                        .slice(3)
                         .map((r) => r.item.key || r.item.title)
-                        .join(', ') || 'No issues from this handoff'}
+                        .join(', ')}
                     </span>
                   )}
                 </button>
@@ -347,11 +419,19 @@ export function Returns({ demo, rows, setRows, name, loading, ended, leave, give
   const chosen = all.filter((r) => r.decision.selected);
   const active = filter === 'all' || rows.some((r) => r.proposal === filter) ? filter : 'all';
   const visible = rows.filter((r) => active === 'all' || r.proposal === active);
+  const selectedInView = visible.filter((r) => r.proposal === 'give-back' && r.decision.selected);
+  const hiddenCount = chosen.length - selectedInView.length;
   const owner = (id: string) => (id ? name(id) : 'Unassigned');
   const exportIssues = () =>
     exportLog([
       ['Issue', 'Title', 'Current owner', 'Status', 'Source'],
-      ...rows.map((r) => [r.item.key || r.ref, r.item.title, owner(r.item.owner), r.item.status || '', r.via]),
+      ...rows.map((r) => [
+        r.item.key || r.ref,
+        r.item.title,
+        owner(r.item.owner),
+        r.item.status || '',
+        r.via,
+      ]),
     ]);
   return (
     <section className="tr-shell" aria-label="Return brief">
@@ -362,14 +442,19 @@ export function Returns({ demo, rows, setRows, name, loading, ended, leave, give
               const n = key === 'all' ? rows.length : rows.filter((r) => r.proposal === key).length;
               return (
                 n > 0 && (
-                  <button key={key} type="button" aria-pressed={active === key} onClick={() => setFilter(key)}>
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={active === key}
+                    onClick={() => setFilter(key)}
+                  >
                     {label} <b>{n}</b>
                   </button>
                 )
               );
             })}
           </div>
-          <Button compact onClick={exportIssues}>
+          <Button compact icon="page" onClick={exportIssues}>
             Export CSV
           </Button>
         </div>
@@ -388,7 +473,13 @@ export function Returns({ demo, rows, setRows, name, loading, ended, leave, give
           const mine = !!myId && item.owner === myId;
           const selected = canMove && decision.selected;
           return (
-            <article key={r.ref} className="tr-slip" data-selected={selected} data-done={done}>
+            <article
+              key={r.ref}
+              className="tr-slip"
+              data-selected={selected}
+              data-done={done}
+              data-returned={mine && item.status === 'Back with you'}
+            >
               {canMove ? (
                 <Tick
                   checked={selected}
@@ -406,6 +497,19 @@ export function Returns({ demo, rows, setRows, name, loading, ended, leave, give
               <div className="tr-copy">
                 <div className="tr-meta">
                   <IssueKey item={item} demo={demo} />
+                  {r.whileAway.statusFrom && r.whileAway.statusFrom !== item.status && (
+                    <span>
+                      {r.whileAway.statusFrom}
+                      <Icon name="routed" />
+                      {item.status}
+                    </span>
+                  )}
+                  {r.whileAway.comments > 0 && (
+                    <span>
+                      <Icon name="ask" />
+                      {r.whileAway.comments}
+                    </span>
+                  )}
                 </div>
                 <h3 title={item.title}>{item.title}</h3>
               </div>
@@ -413,35 +517,75 @@ export function Returns({ demo, rows, setRows, name, loading, ended, leave, give
                 {item.owner && <Portrait id={item.owner} name={owner(item.owner)} size={34} />}
                 <div>
                   <strong>{owner(item.owner)}</strong>
-                  {mine && item.status === 'Back with you' && <span>{item.status}</span>}
                 </div>
               </div>
-              <strong className="tr-state">
-                {done
-                  ? 'Completed'
-                  : canMove
-                    ? selected
-                      ? 'Take back'
-                      : 'Keep with cover'
+              {canMove ? (
+                <button
+                  type="button"
+                  className="tr-state tr-decision"
+                  aria-pressed={selected}
+                  disabled={!!loading}
+                  aria-label={'Return ' + (item.key || item.title) + ' to me'}
+                  onClick={() =>
+                    setRows(
+                      rows.map((x) => (x.ref === r.ref ? { ...x, decision: { selected: !selected } } : x)),
+                    )
+                  }
+                >
+                  {selected ? 'Take back' : 'Keep with cover'}
+                </button>
+              ) : (
+                <strong className="tr-state">
+                  {done
+                    ? 'Completed'
                     : mine
                       ? item.status === 'Back with you'
-                        ? ''
+                        ? 'Back with you'
                         : 'With you'
                       : 'Stays in place'}
-              </strong>
+                </strong>
+              )}
             </article>
           );
         })}
       </div>
       <div className="tr-summary">
+        <div className="tr-backline" aria-hidden>
+          {Array.from(new Set(chosen.map((r) => r.item.owner)))
+            .slice(0, 3)
+            .map((id) => (
+              <Portrait key={id} id={id} name={owner(id)} size={36} />
+            ))}
+          {chosen.length > 0 && <Icon name="routed" size={20} />}
+          {myId && <Portrait id={myId} name={name(myId)} size={40} />}
+        </div>
         <div aria-live="polite">
           <strong>{ended ? 'Cover ended' : 'Cover in progress'}</strong>
           {all.length > 0 && (
             <span>
               {chosen.length} of {all.length} selected
+              {hiddenCount > 0 ? ' · ' + hiddenCount + ' hidden by filter' : ''}
             </span>
           )}
         </div>
+        {all.length > 1 && (
+          <button
+            type="button"
+            className="tr-bulk"
+            disabled={!!loading}
+            onClick={() =>
+              setRows(
+                rows.map((r) =>
+                  r.proposal === 'give-back'
+                    ? { ...r, decision: { selected: chosen.length !== all.length } }
+                    : r,
+                ),
+              )
+            }
+          >
+            {chosen.length === all.length ? 'Clear selection' : 'Select all'}
+          </button>
+        )}
         {!ended ? (
           <Button variant="primary" disabled={!!loading} onClick={leave}>
             {demo ? 'End sample cover' : 'End live cover now'}

@@ -1,0 +1,75 @@
+body {
+  margin: 0;
+}
+.issue-note {
+  background: #fffaf0;
+  color: #0e392e;
+  border-radius: 12px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.issue-note header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  background: #0e392e;
+  color: #c4f477;
+  flex-wrap: wrap;
+  padding: 16px;
+}
+.issue-note img {
+  display: block;
+  max-width: 95px;
+}
+.issue-note header strong {
+  font-size: 14px;
+}
+.note-body,
+.note-owner {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid #d8dfcf;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+}
+.note-owner small,
+.note-owner > div {
+  font-size: 13px;
+  color: #4a655b;
+}
+.note-owner b {
+  font-size: 21px;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+.note-owner > div,
+.note-body button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.note-owner > div {
+  border-top: 1px dashed #b9c4b0;
+  padding-top: 10px;
+  margin-top: 10px;
+}
+.note-body button {
+  background: #0e392e;
+  color: #fffaf0;
+  font: inherit;
+  font-weight: 600;
+  border: 0;
+  border-radius: 9px;
+  justify-content: center;
+  padding: 10px 12px;
+  margin-top: 8px;
+  cursor: pointer;
+}
+.note-body button:hover {
+  background: #1d614c;
+}
+.note-body button:active {
+  transform: translateY(1px);
+}

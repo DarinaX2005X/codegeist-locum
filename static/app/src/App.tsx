@@ -30,6 +30,10 @@ import { Portrait } from './Portrait';
 import logo from '@design/brand/locum-forest.svg';
 import { Handoff, Returns } from './Transfers';
 import { Circuit, Sheet } from './Circuit';
+import { Calendar, DayStrip } from './Calendar';
+import { Choice } from './Choice';
+import { RouteSheet, RequestSheet, CopyPlan } from './RouteSheet';
+import { mergeChoice } from './decisions';
 import './desk.css';
 
 const embedded = window.parent !== window;
@@ -74,7 +78,7 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
   const [topic, pick] = useState<TopicRef>();
   const [day, at] = useState(from);
   const [assign, asAssignment] = useState(true);
-  const [custom, setCustom] = useState<string>();
+  const [custom, setCustom] = useState<Record<string, string>>({});
   const [issueKey, setKey] = useState('');
   const [issue, setIssue] = useState<{
     key: string;
@@ -89,6 +93,7 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
   const [stamp, flash] = useState(0);
   const [lastKey, mark] = useState('');
   const [scope, filter] = useState('All');
+  const [search, findEvent] = useState('');
   const [saving, review] = useState(false);
   const [edit, setEdit] = useState(false);
   const [selectedEvent, view] = useState<string>();
@@ -128,23 +133,23 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
           : initial.fallback,
       }
     : undefined;
-  const selected = map?.topics.find((t) => t.ref === topic) ?? (topic === 'other' ? undefined : map?.topics[0]);
+  const selected =
+    map?.topics.find((t) => t.ref === topic) ?? (topic === 'other' ? undefined : map?.topics[0]);
   const when = day >= from && day <= to ? day : from;
   const match = map && (issue ? routeItem(map, issue, when) : arrival(map, selected?.ref || 'other', when));
   const text =
     issue?.title ??
-    custom ??
+    custom[selected?.ref ?? 'other'] ??
     (demo ? questions[selected?.name || ''] : undefined) ??
     'Could you review this before the deadline?';
   const changeTopic = (ref: TopicRef) => {
-    if (issue && ref === topic) return;
+    if (ref === (route?.topic ?? topic)) return;
     pick(ref);
     setIssue(undefined);
     setKey('');
     mark('');
   };
-  const setCover = (c: Change) =>
-    change((list) => [...list.filter((v) => v.topic !== c.topic || v.from !== c.from), c]);
+  const setCover = (c: Change) => change((list) => mergeChoice(list, c));
   const work = plan && rebalance(plan);
   const moving = work?.rows.filter((r) => r.decision.selected && r.decision.to) ?? [];
   const chosen = rows.filter((r) => r.decision.selected && r.proposal === 'give-back').map((r) => r.ref);
@@ -181,6 +186,7 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
     setKey('');
     view(undefined);
     filter('All');
+    findEvent('');
     configure(false);
     setEdit(false);
     review(false);
@@ -245,19 +251,24 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
       clearInterval(t);
     };
   }, [demo, active, abs, tab]);
-  function compute() {
+  function compute(first: string, last: string, passOn: boolean) {
     void wait('Checking history and availability…', async () => {
       const a = await call('absence.save', {
         id: abs?.id,
         accountId: me.accountId,
-        from,
-        to,
-        policy: policy(pass),
+        from: first,
+        to: last,
+        policy: policy(passOn),
         kind: 'other',
         source: 'locum',
       });
       setIssue(undefined);
       setKey('');
+      start(first);
+      end(last);
+      at(first);
+      setPass(passOn);
+      setBase(undefined);
       setAbs(a);
       setHistory([a, ...history.filter((h) => h.id !== abs?.id && h.id !== a.id)]);
       setBase(await call('cover.compute', { absenceId: a.id }));
@@ -310,6 +321,7 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
     if (routed) ev.actions.push({ kind: assign ? 'assign' : 'watch', status: 'ok' });
     log([ev, ...events]);
     filter('All');
+    findEvent('');
     mark([match.topic, match.cover, text, assign, pass, when].join('/'));
     const item = {
       ...sample(from, to).openWork[0],
@@ -416,33 +428,6 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
     });
   }
   const eligible = people.filter((p) => p !== me && p.active);
-  const picker = (
-    label: string,
-    id: string | null,
-    onPick: (id: string | null) => void,
-    ids = eligible.map((p) => p.accountId),
-    disabled = false,
-  ) => {
-    const options = [...new Set([...(id ? [id] : []), ...ids])];
-    return (
-      <div className="pick">
-        {id ? <Portrait size={30} id={id} name={name(id)} /> : <Icon name="held" />}
-        <select
-          aria-label={label}
-          value={id || ''}
-          disabled={disabled || !!loading}
-          onChange={(e) => onPick(e.target.value || null)}
-        >
-          {options.map((x) => (
-            <option key={x} value={x}>
-              {name(x)}
-            </option>
-          ))}
-          <option value="">Wait for me</option>
-        </select>
-      </div>
-    );
-  };
   const dayRoutes = map
     ? [
         ...map.assignments.filter((a) => a.from <= when && a.to >= when),
@@ -469,89 +454,31 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
       pick(resolveTopic(item, map!.topics));
     });
   const dates = (
-    <div className="datebox">
-      <div className="period">
-        <div className="recipient">
-          <Icon name="out" size={20} />
-          Away
-        </div>
-        <span aria-hidden="true" className="period-wire" />
-        <div className="recipient" aria-live="polite">
-          <Icon name="back" size={20} />
-          {valid ? 'Back on ' + dayLabel(backOnDate(to)) : 'Check dates'}
-        </div>
-      </div>
-      <div className="config">
-        <label>
-          First day out
-          <input
-            type="date"
-            disabled={isLive || ended || !!loading}
-            min={today()}
-            value={from}
-            onChange={(e) => {
-              start(e.target.value);
-              at(e.target.value);
-              setBase(undefined);
-              change([]);
-              if (plan?.status !== 'applied') planFor(undefined);
-            }}
-          />
-        </label>
-        <label>
-          Last day out
-          <input
-            type="date"
-            disabled={isLive || ended || !!loading}
-            min={from}
-            value={to}
-            onChange={(e) => {
-              end(e.target.value);
-              setBase(undefined);
-              change([]);
-              if (plan?.status !== 'applied') planFor(undefined);
-            }}
-          />
-        </label>
-        <label>
-          On arrival
-          <select
-            disabled={isLive || ended || !!loading}
-            value={pass ? 'pass' : 'reply'}
-            onChange={(e) => {
-              setPass(e.target.value === 'pass');
-              setBase(undefined);
-            }}
-          >
-            <option value="pass">Reply and pass on</option>
-            <option value="reply">Reply only</option>
-          </select>
-        </label>
-        {demo ? (
-          <Button disabled={!valid} onClick={() => configure(false)}>
-            Done
-          </Button>
-        ) : (
-          !isLive &&
-          !ended && (
-            <Button variant="primary" disabled={!valid || !!loading || from < today()} onClick={compute}>
-              Find my stand-ins
-            </Button>
-          )
-        )}
-      </div>
-      {!valid ? (
-        <p role="alert">Choose an end date on or after the first day, within a year.</p>
-      ) : (
-        <small>
-          Dates include both days in UTC.{' '}
-          {pass
-            ? 'Assignments move to your stand-in. Mentions add a watcher.'
-            : 'A reply mentions the stand-in. Ownership stays unchanged.'}{' '}
-          Approval rights stay unchanged.
-        </small>
-      )}
-    </div>
+    <Calendar
+      key={abs?.id || 'new'}
+      {...{ from, to, pass, loading, demo }}
+      disabled={isLive || ended}
+      resetPicks={
+        !!changes.length || (plan?.status === 'draft' && plan.rows.some((r) => r.decision.changedByUser))
+      }
+      apply={(f, t, p) => {
+        if (!demo) {
+          if (map && f === from && t === to && p === pass) configure(false);
+          else compute(f, t, p);
+          return;
+        }
+        if (f !== from || t !== to) {
+          start(f);
+          end(t);
+          at(f);
+          change([]);
+          mark('');
+          if (plan?.status !== 'applied') planFor(undefined);
+        }
+        setPass(p);
+        configure(false);
+      }}
+    />
   );
   const route = dayRoutes.find((a) => a.topic === match?.topic);
   const reply =
@@ -595,6 +522,16 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
       stamp={routeKey}
       arrived={hasArrived}
       editable={canEdit}
+      person={name}
+      action={
+        !route.cover
+          ? 'Waiting for you'
+          : !pass || route.topic.startsWith('space:') || route.topic.startsWith('approvals:')
+            ? 'Reply to'
+            : assign
+              ? 'Assigned to'
+              : 'Watching'
+      }
       choose={changeTopic}
       inspect={() => showSheet('cover')}
     >
@@ -603,7 +540,15 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
           <Portrait id={me.accountId} name={me.displayName} size={48} />
           <div>
             <b>{me.displayName}</b>
-            <small>Out of office</small>
+            <small>
+              {ended
+                ? 'Back at work'
+                : !demo && !active
+                  ? 'Route preview'
+                  : !demo && from > today()
+                    ? 'Scheduled'
+                    : 'Out of office'}
+            </small>
           </div>
         </div>
         <button className="edit-note" onClick={() => showSheet('request')} aria-label="Edit request">
@@ -648,6 +593,7 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
       {demo && !ended && (
         <Button wide variant="primary" disabled={!text.trim()} onClick={send}>
           {hasArrived ? 'Send another test' : 'Send test request'}
+          <Icon name="routed" size={20} />
         </Button>
       )}
       {!demo && (
@@ -657,9 +603,10 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
       )}
     </Circuit>
   );
+  const allRoutes = map ? [...map.assignments, ...dayRoutes.filter((a) => a.topic === 'other')] : [];
   const summary = map && (
     <div className="coverage">
-      {[...map.assignments, ...dayRoutes.filter((a) => a.topic === 'other')].map((a) => (
+      {allRoutes.map((a) => (
         <div className="line" key={a.topic + a.from}>
           <div>
             {sheet === 'map' ? (
@@ -678,8 +625,13 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
             )}
             {(a.from !== from || a.to !== to) && <small>{rangeLabel(a.from, a.to)}</small>}
           </div>
+          <span className="receipt-path" aria-hidden />
           <span className="recipient">
-            {a.cover && <Portrait id={a.cover} name={name(a.cover)} size={36} />}
+            {a.cover ? (
+              <Portrait id={a.cover} name={name(a.cover)} size={36} />
+            ) : (
+              <Icon name="ramp" size={20} />
+            )}
             {name(a.cover)}
           </span>
         </div>
@@ -700,111 +652,45 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
       }
     >
       {sheet === 'cover' && route && (
-        <>
-          <div className="recipient">
-            {route.cover ? (
-              <Portrait id={route.cover} name={name(route.cover)} size={64} />
-            ) : (
-              <Icon name="ramp" size={20} />
-            )}
-            <div>
-              <b>{name(route.cover)}</b>
-              <small>{rangeLabel(route.from, route.to)}</small>
-            </div>
-          </div>
-          <p>{route.text || (route.cover ? 'You chose this stand-in.' : 'This work stays with you.')}</p>
-          {canEdit && (
-            <div className="alternatives">
-              {(route.topic === 'other'
-                ? eligible.map((p) => p.accountId)
-                : route.runnersUp.filter((c) => !c.excluded).map((c) => c.accountId)
-              )
-                .filter((id) => id !== route.cover)
-                .concat(route.cover ? [''] : [])
-                .map((id) => {
-                  const c = route.runnersUp.find((r) => r.accountId === id);
-                  return (
-                    <button
-                      key={id}
-                      onClick={() => {
-                        setCover({ topic: route.topic, from: route.from, to: route.to, cover: id || null });
-                        mark('');
-                        close();
-                      }}
-                    >
-                      {id ? <Portrait id={id} name={name(id)} size={42} /> : <Icon name="ramp" size={20} />}
-                      <span>
-                        {name(id)}
-                        {c?.evidence[0] && <small>{c.evidence[0].phrase}</small>}
-                      </span>
-                    </button>
-                  );
-                })}
-            </div>
-          )}
-          {route.runnersUp.some((c) => c.excluded) && (
-            <details>
-              <summary>Unavailable</summary>
-              {route.runnersUp
-                .filter((c) => c.excluded)
-                .map((c) => (
-                  <p key={c.accountId}>
-                    {name(c.accountId)} ({c.excluded?.detail})
-                  </p>
-                ))}
-            </details>
-          )}
-        </>
-      )}
-      {sheet === 'request' && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const data = new FormData(e.currentTarget);
-            at(String(data.get('day')));
-            if (demo) setCustom(String(data.get('request')).trim());
+        <RouteSheet
+          route={route}
+          when={when}
+          name={name}
+          editable={canEdit}
+          others={eligible}
+          pick={(change) => {
+            setCover(change);
             mark('');
             close();
           }}
-        >
-          {demo && (
-            <label>
-              Request text
-              <textarea defaultValue={text} name="request" maxLength={180} rows={4} required />
-            </label>
-          )}
-          <label>
-            Arrival date
-            <input
-              aria-label="Test day"
-              type="date"
-              name="day"
-              defaultValue={when}
-              min={from}
-              max={to}
-              required
-            />
-          </label>
-          <button className="confirm" type="submit">
-            {demo ? 'Use request' : 'Use date'}
-          </button>
-          {!demo && issue && (
-            <Button
-              type="button"
-              onClick={() => {
-                setIssue(undefined);
-                setKey('');
-                close();
-              }}
-            >
-              Change issue
-            </Button>
-          )}
-        </form>
+        />
+      )}
+      {sheet === 'request' && route && (
+        <RequestSheet
+          {...{ demo, text, from, to, when, name }}
+          routes={allRoutes}
+          topic={route.topic}
+          onSave={(d, t) => {
+            at(d);
+            if (demo) setCustom({ ...custom, [route.topic]: t });
+            mark('');
+            close();
+          }}
+          changeIssue={
+            issue
+              ? () => {
+                  setIssue(undefined);
+                  setKey('');
+                  close();
+                }
+              : undefined
+          }
+        />
       )}
       {sheet === 'map' && map && (
         <>
           {summary}
+          <CopyPlan routes={allRoutes} {...{ from, to, name, demo }} owner={me.displayName} />
           <details>
             <summary>How picks work</summary>
             <p>
@@ -854,12 +740,16 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
   );
   const allEvents = events.filter(
     (e) =>
-      scope === 'All' ||
-      (scope === 'Needs review'
-        ? !e.cover || e.result === 'failed'
-        : scope === 'Mentions'
-          ? e.trigger.includes('mention')
-          : e.trigger === 'assigned'),
+      [e.source.title, name(e.cover), e.source.excerpt]
+        .join(' ')
+        .toLowerCase()
+        .includes(search.toLowerCase().trim()) &&
+      (scope === 'All' ||
+        (scope === 'Needs review'
+          ? !e.cover || e.result === 'failed'
+          : scope === 'Mentions'
+            ? e.trigger.includes('mention')
+            : e.trigger === 'assigned')),
   );
   const actionName = (e: CoverEvent) => {
     if (e.result === 'failed') return 'Needs review';
@@ -881,7 +771,7 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
     </div>
   );
   return (
-    <div className="lc-root desk">
+    <div className="lc-root desk" data-map={tab === 0} data-tab={tab}>
       <aside className="rail">
         <img className="wordmark" src={logo} alt="Locum" />
         <nav>
@@ -923,7 +813,7 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
               Ask Locum
             </Button>
           )}
-          {demo && <span>Sample team</span>}
+          {demo && <span className="sample-label">Sample team</span>}
           {demo && (
             <button
               className="reset"
@@ -931,7 +821,9 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
               title="Reset sample"
               disabled={!!loading}
               onClick={() =>
-                stamp || changes.length || plan || custom || ended ? showSheet('reset') : reset(true)
+                stamp || changes.length || plan || Object.keys(custom).length || ended
+                  ? showSheet('reset')
+                  : reset(true)
               }
             >
               <Icon name="retry" size={20} />
@@ -959,25 +851,26 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
             </div>
             <div className="line">
               {!demo && history.some((a) => a.id !== abs?.id) && (
-                <select
-                  aria-label="Saved absences"
+                <Choice
+                  label="Saved absences"
                   value={abs?.id || ''}
                   disabled={!!loading}
-                  onChange={(e) => {
-                    const a = history.find((h) => h.id === e.target.value);
+                  options={[
+                    ...(!abs ? [{ id: '', name: 'Saved absences', disabled: true }] : []),
+                    ...history.map((a) => ({
+                      id: a.id,
+                      name: rangeLabel(a.from, a.to) + ' ' + a.to.slice(0, 4),
+                      detail: a.status,
+                    })),
+                  ]}
+                  change={(id) => {
+                    const a = history.find((h) => h.id === id);
                     if (a) void wait('Opening…', () => open(a));
                   }}
-                >
-                  <option value="">Saved absences</option>
-                  {history.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {rangeLabel(a.from, a.to)} · {a.status}
-                    </option>
-                  ))}
-                </select>
+                />
               )}
               {!demo && ended && (
-                <Button compact onClick={() => reset(false)}>
+                <Button compact disabled={!!loading} onClick={() => reset(false)}>
                   Current desk
                 </Button>
               )}
@@ -989,7 +882,7 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
             <h1>
               {
                 [
-                  map ? 'Who covers for you?' : 'When are you away?',
+                  map ? (demo ? 'Cover for Anna' : 'My cover map') : 'When are you away?',
                   'Hand off open issues',
                   'Switchboard',
                   'While you were out',
@@ -1038,10 +931,31 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
         )}
         {me && tab === 0 && (
           <>
-            {(settings || !map) && dates}
+            {!map && !ended && dates}
+            {map && settings && (
+              <Sheet title="Time away" close={() => configure(false)}>
+                {dates}
+                {loading && <p role="status">{loading}</p>}
+                {error && <p role="alert">{error}</p>}
+              </Sheet>
+            )}
             {map && (
               <>
                 <div className="console" data-site={!demo}>
+                  {route && from !== to && (
+                    <div className="calendar-rail">
+                      <span>Preview day</span>
+                      <DayStrip
+                        {...{ from, to, when, name }}
+                        routes={allRoutes}
+                        topic={route.topic}
+                        choose={(d) => {
+                          at(d);
+                          mark('');
+                        }}
+                      />
+                    </div>
+                  )}
                   {recipients}
                   {result}
                 </div>
@@ -1070,7 +984,13 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
                       </Button>
                     )}
                     {canEdit && changes.length > 0 && (
-                      <Button variant="quiet" onClick={() => change([])}>
+                      <Button
+                        variant="quiet"
+                        onClick={() => {
+                          change([]);
+                          mark('');
+                        }}
+                      >
                         Restore picks
                       </Button>
                     )}
@@ -1082,23 +1002,27 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
                   </div>
                 </div>
                 {saving && (
-                  <div ref={reviewBox} tabIndex={-1} className="plain">
-                    <b>Switch on for {rangeLabel(from, to)} UTC?</b>
-                    {summary}
-                    <p>
-                      Locum can post replies in Jira and Confluence during these dates.{' '}
-                      {pass
-                        ? 'New Jira assignments move and mentions add watchers.'
-                        : 'Only replies will be posted.'}{' '}
-                      Approvers stay unchanged.
-                    </p>
-                    <div className="line">
-                      <Button onClick={() => review(false)}>Cancel</Button>
-                      <Button variant="primary" disabled={!!loading} onClick={confirm}>
-                        Confirm live cover
-                      </Button>
+                  <Sheet title="Review live cover" close={() => review(false)}>
+                    <div ref={reviewBox} tabIndex={-1} className="review">
+                      {error && <p role="alert">{error}</p>}
+                      {loading && <p role="status">{loading}</p>}
+                      <b>Switch on for {rangeLabel(from, to)} UTC?</b>
+                      {summary}
+                      <p>
+                        Locum can post replies in Jira and Confluence during these dates.{' '}
+                        {pass
+                          ? 'New Jira assignments move and mentions add watchers.'
+                          : 'Only replies will be posted.'}{' '}
+                        Approvers stay unchanged.
+                      </p>
+                      <div className="line">
+                        <Button onClick={() => review(false)}>Cancel</Button>
+                        <Button variant="primary" disabled={!!loading} onClick={confirm}>
+                          Confirm live cover
+                        </Button>
+                      </div>
                     </div>
-                  </div>
+                  </Sheet>
                 )}
               </>
             )}
@@ -1113,11 +1037,20 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
                     {x}
                   </button>
                 ))}
+                {events.length > 4 && (
+                  <input
+                    type="search"
+                    aria-label="Search arrivals"
+                    placeholder="Find a request or person"
+                    value={search}
+                    onChange={(e) => findEvent(e.target.value)}
+                  />
+                )}
               </div>
             )}
             {detail ? (
               <div className="feed">
-                <div>
+                <div className="messages">
                   {allEvents.map((e) => (
                     <button
                       className="message"
@@ -1131,7 +1064,11 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
                           );
                       }}
                     >
-                      <Portrait id={e.cover || me.accountId} name={name(e.cover) || me.displayName} size={46} />
+                      <Portrait
+                        id={e.cover || me.accountId}
+                        name={name(e.cover) || me.displayName}
+                        size={46}
+                      />
                       <div>
                         <small>
                           {e.result === 'failed'
@@ -1148,25 +1085,36 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
                   ))}
                 </div>
                 <article className="memo" key={detail.id}>
-                  <small>
-                    {new Date(detail.receivedAt).toLocaleString('en-GB', {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    })}
-                  </small>
+                  <div className="line ticket-head">
+                    <b>{catchLabel(detail.trigger)}</b>
+                    <small>
+                      {new Date(detail.receivedAt).toLocaleString('en-GB', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })}
+                    </small>
+                  </div>
                   <h2>{detail.source.title}</h2>
-                  <div className="receipt">
+                  <div className="receipt" data-wait={!detail.cover}>
                     <Portrait id={me.accountId} name={me.displayName} size={42} />
-                    <span className="trace" aria-hidden>
+                    <span className="trace">
+                      <b>
+                        {map?.topics.find((t) => t.ref === detail.topic)?.name ||
+                          (detail.topic === 'other' ? 'Other work' : demo ? detail.source.excerpt : '')}
+                      </b>
                       <Icon name="routed" size={20} />
                     </span>
                     {detail.cover ? (
                       <Portrait id={detail.cover} name={name(detail.cover)} size={64} />
                     ) : (
-                      <Icon name="ramp" size={20} />
+                      <span className="receipt-wait">
+                        <Icon name="ramp" size={20} />
+                      </span>
                     )}
                     <div>
-                      <small>{actionName(detail)}</small>
+                      <small>
+                        {!detail.cover && detail.result === 'replied' ? 'Waits for' : actionName(detail)}
+                      </small>
                       <b>{detail.cover ? name(detail.cover) : me.displayName}</b>
                     </div>
                   </div>
@@ -1220,17 +1168,21 @@ function Desk({ demo, reset }: { demo: boolean; reset: (next: boolean) => void }
                 </article>
               </div>
             ) : (
-              <div className="plain">
+              <div className="plain empty">
+                <Icon name="arrived" size={20} />
                 {events.length
                   ? 'No arrivals match this filter.'
                   : demo
-                    ? 'Send a test request to see it here.'
-                    : 'Ask a colleague to mention you on a test issue during your absence. Locum replies once per thread.'}
+                    ? ended
+                      ? 'No test requests arrived.'
+                      : 'Send a test request to see it here.'
+                    : 'Mentions and assignments will appear here during your absence.'}
+                {demo && !events.length && !ended && <Button onClick={() => show(0)}>Try a request</Button>}
               </div>
             )}
           </section>
         )}
-        {tab === 1 && plan && <Handoff {...{ demo, plan, planFor, name, loading, run, apply, picker }} />}
+        {tab === 1 && plan && <Handoff {...{ demo, plan, planFor, name, loading, run, apply }} />}
         {tab === 3 && (
           <Returns {...{ demo, rows, setRows, name, loading, ended, leave, giveBack, myId: me?.accountId }} />
         )}

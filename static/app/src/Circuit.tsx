@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useLayoutEffect } from 'react';
 import { Icon } from './kit';
 import { Portrait } from './Portrait';
-import type { TopicRef } from '@shared/types';
+import type { TopicRef, CoverAssignment } from '@shared/types';
 
 export function Sheet({
   title,
@@ -44,7 +44,7 @@ export function Sheet({
   );
 }
 
-type Lane = { topic: TopicRef; topicName: string; cover: string | null };
+type Lane = CoverAssignment;
 type Props = {
   routes: Lane[];
   route: Lane;
@@ -52,6 +52,8 @@ type Props = {
   stamp: string;
   arrived: boolean;
   editable: boolean;
+  person: (id: string | null) => string;
+  action: string;
   choose: (t: TopicRef) => void;
   inspect: () => void;
   children: React.ReactNode;
@@ -100,10 +102,36 @@ function Wire({ y, active, back }: { y: number; active: boolean; back: boolean }
   );
 }
 
-export function Circuit({ routes, route, name, stamp, arrived, editable, choose, inspect, children }: Props) {
+export function Circuit({
+  routes,
+  route,
+  name,
+  stamp,
+  arrived,
+  editable,
+  choose,
+  inspect,
+  children,
+  person,
+  action,
+}: Props) {
   const first = 4 * Math.floor(routes.indexOf(route) / 4);
   const visible = routes.slice(first, first + 4);
   const index = visible.indexOf(route);
+  const signal = route.evidence.find((e) => e.kind === 'similar-work');
+  const why = !route.cover
+    ? route.evidence.some((e) => e.kind === 'exclusivity')
+      ? 'Only you worked on this'
+      : route.changedByUser
+        ? 'Your choice'
+        : 'No stand-in'
+    : signal?.value
+      ? signal.value + ' similar ' + (signal.value === 1 ? 'item' : 'items')
+      : route.topic === 'other'
+        ? 'Covers other work'
+        : route.changedByUser
+          ? 'Your choice'
+          : 'View evidence';
   const point = (i: number) => (100 * (i + 0.5)) / visible.length;
   return (
     <div className={route.cover ? 'patch' : 'patch held'} data-arrived={arrived}>
@@ -120,8 +148,23 @@ export function Circuit({ routes, route, name, stamp, arrived, editable, choose,
         role="group"
       >
         {visible.map((r) => (
-          <button key={r.topic} className="node" aria-pressed={r === route} onClick={() => choose(r.topic)}>
+          <button
+            key={r.topic}
+            className="node"
+            title={r.topicName + ' · ' + person(r.cover)}
+            aria-pressed={r === route}
+            onClick={() => choose(r.topic)}
+          >
             <span>{r.topicName}</span>
+            <i aria-hidden>
+              {r === route ? (
+                <Icon name="routed" size={20} />
+              ) : r.cover ? (
+                <Portrait size={32} id={r.cover} name={person(r.cover)} />
+              ) : (
+                <Icon name="ramp" size={20} />
+              )}
+            </i>
           </button>
         ))}
       </div>
@@ -134,11 +177,13 @@ export function Circuit({ routes, route, name, stamp, arrived, editable, choose,
         aria-haspopup="dialog"
         aria-label={'Cover for ' + route.topicName + ': ' + name}
       >
+        <span className="action-kind">{action}</span>
         <span className="dial" key={stamp}>
           {route.cover ? <Portrait name={name} id={route.cover} size={176} /> : <Icon name="ramp" />}
         </span>
         <span className="who" aria-live="polite">
           <strong title={name}>{name}</strong>
+          <small>{why}</small>
           <span>
             {editable ? 'Change stand-in' : 'View details'} <Icon name="chevron" />
           </span>
