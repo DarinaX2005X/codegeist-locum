@@ -8,6 +8,8 @@
 
 <p align="center"><sub>Captured in Locum with the sample team</sub></p>
 
+[Watch three requests reach three different outcomes](docs/demo.mp4) · MP4, 61 seconds, local sample with simulated integrations.
+
 ## Try the sample
 
 Open **Apps → Locum** in Jira or [run locally](#run-locally). The fictional team uses the same routing and handoff engines as Jira. The sample stays in this tab until you reset or reload.
