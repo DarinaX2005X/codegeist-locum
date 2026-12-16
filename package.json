@@ -6,6 +6,7 @@
   "license": "UNLICENSED",
   "type": "commonjs",
   "scripts": {
+    "dev": "npm run dev --prefix static/app -- --host 127.0.0.1 --port 5347 --strictPort",
     "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck --prefix static/app",
     "test": "vitest run",
     "test:watch": "vitest",
