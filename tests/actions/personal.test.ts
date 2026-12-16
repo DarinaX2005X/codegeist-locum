@@ -92,6 +92,38 @@ describe('the two read-only Rovo and MCP actions', () => {
     expect(JSON.stringify(brief)).not.toMatch(/private note|accountId|targets|version/i);
   });
 
+  it('uses only the Forge principal when MCP has no interactive Jira session', async () => {
+    fake.request.mockRejectedValueOnce(new Error('Authentication Required'));
+    const result = await actionWhoCovers({ ...spoof, topic: 'pay' }, { principal: { accountId: 'alex' } });
+    expect(result).toMatchObject({ topics: [{ topic: 'Payroll', cover: 'Dee' }] });
+    expect(fake.request.mock.calls.map(([actor]) => actor)).toEqual([undefined, 'alex']);
+    fake.request.mockRejectedValueOnce(new Error('Authentication Required'));
+    expect(await actionReturnBrief(spoof, ctx)).toMatchObject({ issues: 1 });
+    expect(fake.request.mock.calls.slice(3).every(([actor,,verb]) => actor === 'alex' && verb === 'GET')).toBe(true);
+    expect(fake.reads).not.toContain(indexKey(other));
+    expect(fake.write).not.toHaveBeenCalled();
+    expect(fake.send).not.toHaveBeenCalled();
+  });
+
+  it('never substitutes a tool input, mixed identity or a different principal', async () => {
+    fake.request.mockRejectedValueOnce(new Error('Authentication Required'));
+    await expect(actionWhoCovers(spoof, {})).resolves.toMatchObject({ status: 'error' });
+    await expect(actionReturnBrief(spoof, { ...ctx, principal: other })).resolves.toMatchObject({ status: 'error' });
+    await expect(actionWhoCovers(spoof, { principal: { accountId: 'app' } })).resolves.toMatchObject({ status: 'error' });
+    expect(fake.request).toHaveBeenCalledTimes(1);
+    expect(fake.reads).toHaveLength(0);
+  });
+
+  it('does not retry a permission denial or trust a mismatched Jira response', async () => {
+    fake.request.mockResolvedValueOnce(ok({}, 403));
+    await expect(actionWhoCovers(spoof, ctx)).resolves.toMatchObject({ status: 'error' });
+    expect(fake.request).toHaveBeenCalledTimes(1);
+    fake.request.mockRejectedValueOnce(new Error('Authentication Required'))
+      .mockResolvedValueOnce(ok({ accountId: 'bob', accountType: 'atlassian' }));
+    await expect(actionWhoCovers(spoof, ctx)).resolves.toMatchObject({ status: 'error' });
+    expect(fake.reads).toHaveLength(0);
+  });
+
   it('rejects mismatched Forge identities, app users and invalid dates before reading storage', async () => {
     await expect(actionWhoCovers({},other)).resolves.toMatchObject({status:'error'});
     await expect(actionReturnBrief({},other)).resolves.toMatchObject({status:'error'});

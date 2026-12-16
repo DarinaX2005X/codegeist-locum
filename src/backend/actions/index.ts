@@ -3,15 +3,29 @@ import { ownRecords, readMap, signedIn, today, dateOk } from '../absence/store';
 import { readReturn } from '../giveback';
 import type { HandoffNote } from '../../shared/types';
 
-// No account, actor or issue context supplied by the model is ever authoritative.
-// Use the live asUser session and cross-check Forge's invocation context when present.
+// The second function argument is supplied by Forge. Never use an identity from tool inputs.
 async function identity(context: Record<string, unknown>): Promise<CallContext> {
-  const me = await jiraApi.get(undefined, '/rest/api/3/myself');
-  if (typeof me?.accountId !== 'string' || !me.accountId || me.accountType !== 'atlassian' || me.active === false ||
-      (context.accountId !== undefined && context.accountId !== me.accountId)) {
-    throw new LocumFailure('permission', 'Sign in with your own Jira account to use Locum.');
+  const deny = () => new LocumFailure('permission', 'Sign in with your own Jira account to use Locum.');
+  const principal = (context.principal as { accountId?: unknown } | undefined)?.accountId;
+  const caller = principal ?? context.accountId;
+  if ((principal !== undefined && context.accountId !== undefined && principal !== context.accountId) ||
+      (caller !== undefined && (typeof caller !== 'string' || !caller.trim() || caller === 'app'))) {
+    throw deny();
   }
-  return { accountId: me.accountId, cloudId: typeof context.cloudId === 'string' ? context.cloudId : '' };
+  let actor: string | undefined;
+  let me;
+  try {
+    me = await jiraApi.get(undefined, '/rest/api/3/myself');
+  } catch (err) {
+    // MCP can supply a signed Forge principal without an interactive Jira session.
+    // Use only that same user, under the app's existing read scopes. Never retry a 401 or 403 response.
+    if (!(err instanceof Error) || err.message !== 'Authentication Required' || !caller) throw err;
+    actor = caller;
+    me = await jiraApi.get(actor, '/rest/api/3/myself');
+  }
+  if (typeof me?.accountId !== 'string' || !me.accountId || me.accountType !== 'atlassian' || me.active === false ||
+      (caller !== undefined && caller !== me.accountId)) throw deny();
+  return { accountId: me.accountId, actor, cloudId: typeof context.cloudId === 'string' ? context.cloudId : '' };
 }
 
 defineAction('who-covers', async ({ topic, date }, context) => {
