@@ -74,6 +74,25 @@ forge install -e development -p Jira -s YOUR-SITE.atlassian.net
 
 Connect Confluence on the same site to test page and comment mentions. Check `forge install list` after a change of scopes or major version. Review the permissions and use `forge install --upgrade` on an existing installation. Development installations are site-specific. A judge distribution link requires a separate release and sharing configuration.
 
+For an approved production release, exclude the development probe. The helper backs up the original manifest and restores it after the deployment attempt. Keep local changes out of the manifest until restoration finishes.
+
+~~~powershell
+npm run build:ui
+if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+node scripts/manifest-production.mjs strip
+if ($LASTEXITCODE -ne 0) { throw 'Release manifest unavailable' }
+try {
+    forge lint
+    if ($LASTEXITCODE -ne 0) { throw 'Manifest validation failed' }
+    forge deploy -e production
+    if ($LASTEXITCODE -ne 0) { throw 'Deployment failed' }
+} finally {
+    node scripts/manifest-production.mjs restore
+    if ($LASTEXITCODE -ne 0) { throw 'Inspect manifest.dev.yml.bak before continuing' }
+}
+~~~
+
+
 | Check | Scope |
 | --- | --- |
 | `npm test` | Deterministic routes, sample decisions, mocked Jira and KVS, access boundaries, transfer retries and selective returns |
